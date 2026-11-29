@@ -6,13 +6,14 @@ import android.os.*;
 import android.speech.tts.*;
 import android.util.Log;
 import cn.c1ride.app.core.SpeechPlan;
+import cn.c1ride.app.core.RideTargets;
 import java.util.*;
 import java.util.function.Supplier;
 
 /** Offline Chinese TTS, one utterance at a time. Never changes system volume or engine settings. */
 final class RideAnnouncer implements AutoCloseable {
     static final String[] VOICE_NAMES={"柔和女声 01 · 离线","中文女声 02 · 离线","中文女声 03 · 离线","系统离线中文"};
-    static final String PREVIEW="你好，我是你的骑行伙伴。放松肩膀，跟着自己的节奏，享受骑行。";
+    static final String PREVIEW="放松肩膀，享受骑行。";
     private final Context context;
     private final SharedPreferences prefs;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -31,6 +32,8 @@ final class RideAnnouncer implements AutoCloseable {
     private boolean enabled, ready, loading, closed, pendingManual, pendingPreview, focusHeld, systemFallback;
     private int interval, fields, generation, voiceChoice, speedPercent;
     private long sequence;
+    private boolean concise;
+    private boolean warmCues, cueActive;
     private String utterance, status="点“立即播报”可检查中文语音", lastSpeech="";
     private Runnable initTimeout, speechTimeout;
 
@@ -40,6 +43,7 @@ final class RideAnnouncer implements AutoCloseable {
         enabled=prefs.getBoolean("enabled",false);
         interval=SpeechPlan.validInterval(prefs.getInt("interval",60));
         fields=prefs.getInt("fields",SpeechPlan.ALL)&SpeechPlan.ALL;
+        concise=prefs.getBoolean("concise",true);
         voiceChoice=prefs.getInt("sound",0);
         if (voiceChoice<0 || voiceChoice>=VOICE_NAMES.length) voiceChoice=0;
         speedPercent=prefs.getInt("speed",95);
@@ -60,6 +64,10 @@ final class RideAnnouncer implements AutoCloseable {
     boolean speaking() { return utterance!=null; }
     int interval() { return interval; }
     int fields() { return fields; }
+    boolean concise() { return concise; }
+    void configureConcise(boolean value) {
+        concise=value; prefs.edit().putBoolean("concise",value).apply(); notifyChanged();
+    }
     String status() { return status; }
     String lastSpeech() { return lastSpeech; }
     int voiceChoice() { return voiceChoice; }
@@ -74,7 +82,7 @@ final class RideAnnouncer implements AutoCloseable {
         prefs.edit().putInt("sound",choice).putInt("speed",speed).apply();
         if (tts!=null) tts.setSpeechRate(speedPercent/100f);
         if (changedBackend || systemFallback || !ready) reload();
-        else { status=readyStatus(); notifyChanged(); }
+        else { status=readyStatus(); notifyChanged(); if (warmCues) prepareCues(); }
     }
     void configure(boolean value,int seconds,int mask,long elapsedMs) {
         boolean timingChanged=enabled!=value || interval!=SpeechPlan.validInterval(seconds);
@@ -88,10 +96,28 @@ final class RideAnnouncer implements AutoCloseable {
     void beginRide() { schedule.reset(0,interval); event("开始骑行。"); }
     void tick(RideService.Snapshot s) {
         if (schedule.due(enabled,s.recording,s.elapsedMs) && ready && !speaking())
-            say(summary(s),false);
+            say(summary(s),false,android.os.SystemClock.elapsedRealtime()+10000);
     }
     void event(String words) {
+        cancelCue();
         if (enabled) { stopSpeech(); if (ready) say(words,true); }
+    }
+    void cancelCue() { if (cueActive) stopSpeech(); }
+    void setTargetCues(boolean value) {
+        warmCues=value;
+        if (value) prepareCues();
+        else { cancelCue(); if (natural!=null && !speaking()) natural.stop(); }
+    }
+    void prepareCues() {
+        warmCues=true; prepare();
+        if (ready && natural!=null && !systemFallback && voiceChoice<3)
+            natural.warm(new String[]{RideTargets.EASY,RideTargets.FAST,RideTargets.GOAL},voiceChoice+3,speedPercent/100f);
+    }
+    /** Target cues have their own opt-in. Expire while synthesizing rather than speak an old phase. */
+    void cue(String words,long ttlMs) {
+        if (closed || !ready) { prepare(); return; }
+        say(words,true,android.os.SystemClock.elapsedRealtime()+ttlMs);
+        cueActive=utterance!=null;
     }
     void speakNow() {
         if (closed) return;
@@ -118,7 +144,8 @@ final class RideAnnouncer implements AutoCloseable {
         ready=false; loading=false; prepare();
     }
     private String summary(RideService.Snapshot s) {
-        return SpeechPlan.summary(s.elapsedMs,s.hasRide,s.recording,s.cadence,s.power,s.heart,fields);
+        return concise ? SpeechPlan.concise(s.elapsedMs,s.hasRide,s.recording,s.cadence,s.power,s.heart,fields)
+            : SpeechPlan.summary(s.elapsedMs,s.hasRide,s.recording,s.cadence,s.power,s.heart,fields);
     }
     void prepare() {
         if (closed || ready || loading) return;
@@ -138,6 +165,7 @@ final class RideAnnouncer implements AutoCloseable {
             if (success) {
                 ready=true; loading=false; status=readyStatus(); notifyChanged();
                 if (pendingManual) { pendingManual=false; say(pendingPreview ? PREVIEW : summary(reading.get()),true); }
+                else if (warmCues) prepareCues();
             } else {
                 natural.close(); natural=null; systemFallback=true;
                 initialize(null);
@@ -200,7 +228,7 @@ final class RideAnnouncer implements AutoCloseable {
                     return;
                 }
             }
-        } catch (RuntimeException error) { Log.w("C1Voice","Cannot initialize offline Chinese voice",error); }
+        } catch (RuntimeException error) { RideLog.warning("C1Voice","system_voice_initialization_failed",error); }
         nextEngine();
     }
     private void nextEngine() {
@@ -215,6 +243,9 @@ final class RideAnnouncer implements AutoCloseable {
         status="未找到可用的离线中文音色，请检查系统语音设置"; notifyChanged();
     }
     private void say(String words,boolean replace) {
+        say(words,replace,Long.MAX_VALUE);
+    }
+    private void say(String words,boolean replace,long deadline) {
         if (closed || !ready || (speaking() && !replace)) return;
         boolean preview=pendingPreview && PREVIEW.equals(words); pendingPreview=false;
         stopSpeech();
@@ -224,6 +255,10 @@ final class RideAnnouncer implements AutoCloseable {
             Log.i("C1Voice","natural requested "+id+" sid="+(voiceChoice+3)+" speed="+(speedPercent/100f));
             natural.synthesize(words,voiceChoice+3,speedPercent/100f,preview,audioData -> {
                 if (closed || request!=generation || !id.equals(utterance)) return;
+                if (android.os.SystemClock.elapsedRealtime()>deadline) {
+                    RideLog.event("C1Voice","utterance_expired "+id);
+                    stopSpeech(); status="提醒已过时，已跳过本次语音"; notifyChanged(); return;
+                }
                 // Slow synthesis must not consume the playback timeout and cut off valid audio.
                 handler.removeCallbacks(speechTimeout);
                 handler.postDelayed(speechTimeout,60000);
@@ -253,6 +288,7 @@ final class RideAnnouncer implements AutoCloseable {
     }
     private boolean acquireFocus() {
         if (audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            RideLog.event("C1Voice","audio_focus_denied");
             stopSpeech(); status="音频暂被占用，本次播报已跳过"; notifyChanged(); return false;
         }
         focusHeld=true; VideoDucking.set(true); return true;
@@ -267,7 +303,7 @@ final class RideAnnouncer implements AutoCloseable {
         Log.i("C1Voice",failed ? "utterance failed "+id : "utterance completed "+id); notifyChanged();
     }
     private void stopSpeech() {
-        utterance=null;
+        utterance=null; cueActive=false;
         if (speechTimeout!=null) handler.removeCallbacks(speechTimeout);
         if (tts!=null) tts.stop();
         if (natural!=null) natural.stop();

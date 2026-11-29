@@ -8,7 +8,6 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.os.*;
-import android.util.Log;
 import cn.c1ride.app.core.*;
 import java.util.*;
 
@@ -60,6 +59,7 @@ final class BleController {
     }
     void scan(boolean heart) {
         stopScan();
+        RideLog.event("C1Ble","scan_requested target="+(heart ? "heart" : "bike"));
         scanHeart = heart; found.clear();
         if (!permitted(context)) { listener.state(heart, "请允许蓝牙权限"); return; }
         try {
@@ -101,6 +101,7 @@ final class BleController {
                 @Override public void onScanFailed(int code) {
                     handler.post(() -> {
                         if (scanCallback != this) return;
+                        RideLog.event("C1Ble","scan_failed code="+code);
                         stopScan();
                         listener.state(scanHeart, "扫描失败（" + code + "），请稍后重试");
                     });
@@ -117,6 +118,7 @@ final class BleController {
     }
     void stopScan() {
         if (scanCallback == null) return;
+        RideLog.event("C1Ble","scan_stopped target="+(scanHeart ? "heart" : "bike")+" matches="+found.size());
         ScanCallback old = scanCallback; scanCallback = null;
         try { if (scanner != null) scanner.stopScan(old); }
         catch (SecurityException | IllegalStateException ignored) {}
@@ -124,6 +126,18 @@ final class BleController {
     }
     void connect(Candidate candidate, boolean heart) {
         stopScan(); (heart ? heartLink : bikeLink).start(candidate.device);
+    }
+    boolean connectRemembered(String address) {
+        if (!permitted(context)) { listener.state(false,"请允许蓝牙权限"); return false; }
+        try {
+            if (adapter==null || !adapter.isEnabled()) {
+                listener.state(false,"请先打开系统蓝牙"); return false;
+            }
+            if (!BluetoothAdapter.checkBluetoothAddress(address)) return false;
+            stopScan(); bikeLink.start(adapter.getRemoteDevice(address)); return true;
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException error) {
+            listener.state(false,"无法连接，请检查蓝牙权限和开关"); return false;
+        }
     }
     void disconnect(boolean heart) { (heart ? heartLink : bikeLink).stop(); }
     void close() { stopScan(); bikeLink.stop(); heartLink.stop(); }
@@ -137,8 +151,15 @@ final class BleController {
         boolean wanted, ready, writing;
         int generation, retries;
         long writeToken;
+        String lastStatus;
         Link(boolean heart) { this.heart = heart; }
-        void status(String text) { listener.state(heart, text); }
+        void status(String text) {
+            if (!text.equals(lastStatus)) {
+                lastStatus=text;
+                RideLog.event("C1Ble","link_state target="+(heart ? "heart" : "bike")+" state="+text);
+            }
+            listener.state(heart, text);
+        }
         void start(BluetoothDevice selected) {
             stop(); device = selected; wanted = true; retries = 0; open();
         }
@@ -158,6 +179,7 @@ final class BleController {
             if (wanted) {
                 int token = generation;
                 long delay = Math.min(30000L, 1500L << Math.min(retries++,4));
+                RideLog.event("C1Ble","retry_scheduled target="+(heart ? "heart" : "bike")+" delayMs="+delay);
                 handler.postDelayed(() -> {
                     if (wanted && token == generation) open();
                 }, delay);
@@ -181,6 +203,7 @@ final class BleController {
             @Override public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
                 handler.post(() -> {
                     if (g != gatt) return;
+                    RideLog.event("C1Ble","gatt_state target="+(heart ? "heart" : "bike")+" status="+status+" state="+state);
                     if (status == BluetoothGatt.GATT_SUCCESS && state == BluetoothProfile.STATE_CONNECTED) {
                         try {
                             if (!g.discoverServices()) fail("无法读取服务", true);
@@ -261,8 +284,6 @@ final class BleController {
                     if (r != null) {
                         status("已连接");
                         listener.bike(r);
-                        Log.d("C1Ride", "bike rpm=" + r.cadence + " power=" + r.power
-                            + " resistance=" + r.resistance);
                     }
                 }
             });

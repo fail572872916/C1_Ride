@@ -18,22 +18,22 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.*;
 import cn.c1ride.app.core.*;
-import java.io.*;
-import java.text.SimpleDateFormat;
+
+
 import java.util.*;
-import java.util.concurrent.*;
+
 import static cn.c1ride.app.RideStyle.*;
 
 public final class MainActivity extends ComponentActivity implements RideService.Listener {
     private RideService service;
     private boolean bound, wantOverlay, refreshVoice;
     private Runnable afterPermission;
-    private TextView bikeState, heartState, timer, rideState, cadence, power, heart, resistance, message;
+    private TextView bikeState, heartState, timer, rideState, cadence, power, heart, resistance, message, targetState;
     private Button start, save, floating, voice;
     private AlertDialog voiceDialog;
     private Switch voiceSwitch;
     private Spinner voiceInterval;
-    private CheckBox voiceCadence, voicePower, voiceHeart;
+    private CheckBox voiceCadence, voicePower, voiceHeart, voiceConcise;
     private TextView voiceDetail, voiceLast;
     private Button voiceSound, voiceSpeed;
     private boolean syncingVoice;
@@ -43,8 +43,8 @@ public final class MainActivity extends ComponentActivity implements RideService
     private List<BleController.Candidate> scanResults=new ArrayList<>();
     private boolean scanningHeart;
     private RideService.Snapshot current=new RideService.Snapshot();
-    private final ExecutorService io=Executors.newSingleThreadExecutor();
-    private File exportSource;
+
+
     private final ActivityResultLauncher<String[]> permissionRequest=registerForActivityResult(
         new ActivityResultContracts.RequestMultiplePermissions(),result -> {
             if (BleController.permitted(this)) {
@@ -64,25 +64,13 @@ public final class MainActivity extends ComponentActivity implements RideService
         new ActivityResultContracts.RequestPermission(),granted -> {});
     private final ActivityResultLauncher<String[]> videoDocument=registerForActivityResult(
         new ActivityResultContracts.OpenDocument(),uri -> {
-            if (uri!=null) startActivity(new Intent(this,VideoActivity.class).setData(uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-        });
-    private final ActivityResultLauncher<Intent> exportDocument=registerForActivityResult(
-        new ActivityResultContracts.StartActivityForResult(),result -> {
-            Uri uri=result.getData()==null ? null : result.getData().getData();
-            if (result.getResultCode()!=RESULT_OK || uri==null || exportSource==null) return;
-            File source=exportSource; exportSource=null;
-            io.execute(() -> {
-                try (InputStream in=new FileInputStream(source);
-                     OutputStream out=getContentResolver().openOutputStream(uri,"wt")) {
-                    if (out==null) throw new IOException("Cannot open destination");
-                    byte[] buffer=new byte[16384]; int count;
-                    while ((count=in.read(buffer))!=-1) out.write(buffer,0,count);
-                    runOnUiThread(() -> toast("已导出 "+source.getName()));
-                } catch (IOException | SecurityException error) {
-                    runOnUiThread(() -> toast("导出失败，原始记录仍保留在应用中"));
-                }
-            });
+            if (uri!=null) {
+                try {
+                    getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    getPreferences(0).edit().putString("lastVideo",uri.toString()).apply();
+                } catch (SecurityException ignored) {}
+                openLocalVideo(uri);
+            }
         });
     private final ServiceConnection connection=new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name,IBinder binder) {
@@ -100,21 +88,13 @@ public final class MainActivity extends ComponentActivity implements RideService
         if (state!=null) {
             wantOverlay=state.getBoolean("wantOverlay",false);
             refreshVoice=state.getBoolean("refreshVoice",false);
-            String path=state.getString("exportSource");
-            if (path!=null) {
-                File f=new File(path);
-                try {
-                    if (f.getCanonicalPath().startsWith(RideService.ridesDirectory(this).getCanonicalPath()+File.separator))
-                        exportSource=f;
-                } catch (IOException ignored) {}
-            }
         }
         buildUi();
     }
     @Override public void onSaveInstanceState(Bundle state) {
         state.putBoolean("wantOverlay",wantOverlay);
         state.putBoolean("refreshVoice",refreshVoice);
-        if (exportSource!=null) state.putString("exportSource",exportSource.getPath());
+
         super.onSaveInstanceState(state);
     }
     @Override public void onStart() {
@@ -135,7 +115,7 @@ public final class MainActivity extends ComponentActivity implements RideService
     @Override public void onDestroy() {
         if (voiceDialog!=null) voiceDialog.dismiss();
         if (scanDialog!=null) scanDialog.dismiss();
-        io.shutdown(); super.onDestroy();
+        super.onDestroy();
     }
     private int dp(float n) { return Math.round(n*getResources().getDisplayMetrics().density); }
     private TextView text(String value,int size,int color) {
@@ -171,8 +151,10 @@ public final class MainActivity extends ComponentActivity implements RideService
         center.addView(body,new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(880)),
             -2,Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
+        boolean largeHeader=getResources().getConfiguration().fontScale>=1.6f;
+        if (largeHeader) header.setOrientation(LinearLayout.VERTICAL);
         TextView title=text("骑伴 C1",26,INK); title.setTypeface(null,Typeface.BOLD);
-        header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(title,new LinearLayout.LayoutParams(largeHeader ? -1 : 0,-2,largeHeader ? 0 : 1));
         header.addView(button("骑行记录",false,this::history),new LinearLayout.LayoutParams(-2,-2)); body.addView(header);
         TextView intro=text("看视频，也看得到每一次踩踏。",14,MUTED); body.addView(intro); space(body,16);
 
@@ -184,7 +166,9 @@ public final class MainActivity extends ComponentActivity implements RideService
         timer=text("00:00:00",44,WHITE); timer.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));
         timer.setGravity(Gravity.CENTER); timer.setTextDirection(View.TEXT_DIRECTION_LTR); timer.setMaxLines(1);
         timer.setAutoSizeTextTypeUniformWithConfiguration(26,44,1,TypedValue.COMPLEX_UNIT_SP);
-        clock.addView(timer,new LinearLayout.LayoutParams(-1,dp(64))); body.addView(clock); space(body,12);
+        clock.addView(timer,new LinearLayout.LayoutParams(-1,dp(64)));
+        targetState=text("",13,SOFT); targetState.setPadding(0,dp(8),0,0); clock.addView(targetState);
+        body.addView(clock); space(body,12);
 
         LinearLayout metrics=column(); metrics.setPadding(dp(8),dp(4),dp(8),dp(4));
         metrics.setBackground(RideStyle.surface(this,WHITE,16)); body.addView(metrics);
@@ -204,7 +188,7 @@ public final class MainActivity extends ComponentActivity implements RideService
 
         LinearLayout devices=column(); devices.setPadding(dp(12),dp(4),dp(12),dp(4));
         devices.setBackground(RideStyle.surface(this,WHITE,16)); body.addView(devices);
-        bikeState=deviceRow(devices,"Keep C1 Lite","连接单车",() -> beginScan(false));
+        bikeState=deviceRow(devices,"Keep C1 Lite","选择单车",() -> beginScan(false));
         divider(devices); heartState=deviceRow(devices,"蓝牙心率 / GTR 4","连接心率",() -> beginScan(true));
         space(body,12);
         LinearLayout tools=new LinearLayout(this); if (scale>=1.6f && !wide) tools.setOrientation(LinearLayout.VERTICAL);
@@ -215,6 +199,9 @@ public final class MainActivity extends ComponentActivity implements RideService
         voice=button("语音播报：关闭",false,this::voiceSettings);
         voice.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         body.addView(voice,new LinearLayout.LayoutParams(-1,-2));
+        space(body,8); body.addView(button("骑行设置",false,() -> {
+            if (service!=null) RideSettings.show(this,service,() -> beginScan(false));
+        }),new LinearLayout.LayoutParams(-1,-2));
         message=text("连接单车后，点击开始骑行。",13,MUTED);
         message.setPadding(dp(2),dp(12),dp(2),dp(4)); body.addView(message);
         Button about=button("使用说明与开源信息",false,this::about);
@@ -227,7 +214,7 @@ public final class MainActivity extends ComponentActivity implements RideService
         actions.setPadding(dp(gutter),dp(12),dp(gutter),dp(12));
         dock.addView(actions,new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(880)),
             -2,Gravity.CENTER_HORIZONTAL)); page.addView(dock,new LinearLayout.LayoutParams(-1,-2));
-        start=button("开始骑行",true,() -> running(() -> service.toggleRide()));
+        start=button("一键开骑",true,this::startRide);
         save=button("结束并保存",false,() -> { if (service!=null) service.finishRide(); });
         start.setMinHeight(dp(52)); save.setMinHeight(dp(52)); addPair(actions,start,save);
         setContentView(outer); changed(current);
@@ -268,12 +255,22 @@ public final class MainActivity extends ComponentActivity implements RideService
         heartState.setTextColor(s.heartStatus!=null && s.heartStatus.startsWith("已连接") ? TEAL : MUTED);
         cadence.setText(number(s.cadence)); power.setText(number(s.power));
         heart.setText(number(s.heart)); resistance.setText(number(s.resistance));
-        start.setText(s.recording ? "暂停骑行" : s.hasRide ? "继续骑行" : "开始骑行");
+        start.setText(s.quickStarting ? "取消开骑" : s.recording ? "暂停骑行" : s.hasRide ? "继续骑行" : "一键开骑");
+        start.setEnabled(!s.archiveBusy);
+        targetState.setText(s.targetStatus==null ? "" : s.targetStatus);
+        targetState.setVisibility(targetState.length()==0 ? View.GONE : View.VISIBLE);
         save.setEnabled(s.hasRide); save.setAlpha(s.hasRide ? 1f : .45f);
         floating.setText(s.overlay ? "关闭悬浮条" : "显示悬浮条");
         voice.setText(getString(R.string.voice_entry,s.voiceEnabled ? "每"+intervalLabel(s.voiceInterval) : "关闭"));
         message.setText(s.message==null ? "连接单车后，点击开始骑行。" : s.message);
         updateVoiceDialog(s);
+    }
+    private void startRide() {
+        if (service==null) { toast("正在准备，请稍候重试"); return; }
+        if (current.quickStarting) { service.cancelQuickRide(); return; }
+        if (current.hasRide) { running(() -> service.toggleRide()); return; }
+        if (service.hasRememberedBike()) running(() -> service.quickRide());
+        else beginScan(false,true);
     }
     private String number(int value) { return value<0 ? "—" : Integer.toString(value); }
     private static String intervalLabel(int seconds) {
@@ -293,6 +290,9 @@ public final class MainActivity extends ComponentActivity implements RideService
             button("停止播报",false,() -> { if (service!=null) service.stopVoice(); })); panel.addView(previewActions);
         space(panel,8); voiceDetail=text("正在准备中文语音…",13,TEAL); panel.addView(voiceDetail);
         panel.addView(text("内置三种中文女声，可离线试听；声音和语速自动记住。",12,MUTED)); space(panel,12);
+        voiceConcise=voiceField(panel,"精简播报，缩短等待"); voiceConcise.setChecked(current.voiceConcise);
+        voiceConcise.setOnCheckedChangeListener((v,checked) -> { if (service!=null) service.configureConcise(checked); });
+        panel.addView(text("重复短句会保存在本机缓存；首次新句仍需合成。试听改为短句。",12,MUTED));
         voiceSwitch=new Switch(this); voiceSwitch.setText("定时语音播报"); voiceSwitch.setTextSize(16);
         voiceSwitch.setTextColor(INK); voiceSwitch.setMinHeight(dp(56)); panel.addView(voiceSwitch);
         TextView hint=text("开启后播报开始、暂停、继续和保存；骑行中按间隔播报。",13,MUTED);
@@ -326,7 +326,7 @@ public final class MainActivity extends ComponentActivity implements RideService
         voiceDialog.setOnDismissListener(d -> {
             voiceDialog=null; voiceSwitch=null; voiceInterval=null; voiceCadence=null;
             voicePower=null; voiceHeart=null; voiceDetail=null; voiceLast=null;
-            voiceSound=null; voiceSpeed=null;
+            voiceSound=null; voiceSpeed=null; voiceConcise=null;
         });
         voiceDialog.show(); service.prepareVoice();
     }
@@ -423,8 +423,10 @@ public final class MainActivity extends ComponentActivity implements RideService
             notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
         }
     }
-    private void beginScan(boolean hr) {
+    private void beginScan(boolean hr) { beginScan(hr,false); }
+    private void beginScan(boolean hr,boolean quick) {
         running(() -> {
+            if (!hr && current.quickStarting) service.cancelQuickRide();
             scanningHeart=hr; scanResults=new ArrayList<>();
             LinearLayout panel=column(); panel.setPadding(dp(20),dp(8),dp(20),dp(8));
             scanMessage=text(hr ? "寻找心率设备。GTR 4 需先开启可用的心率广播。" : "请给单车通电，并退出 Keep 和 QZ。",14,MUTED);
@@ -437,7 +439,9 @@ public final class MainActivity extends ComponentActivity implements RideService
             list.setOnItemClickListener((p,v,position,id) -> {
                 if (position>=scanResults.size() || service==null) return;
                 BleController.Candidate candidate=scanResults.get(position);
-                scanDialog.dismiss(); service.connect(candidate,scanningHeart);
+                scanDialog.dismiss();
+                if (quick && !hr) service.selectAndRide(candidate);
+                else service.connect(candidate,hr);
             });
             scanDialog.show(); service.scan(hr);
         });
@@ -468,6 +472,12 @@ public final class MainActivity extends ComponentActivity implements RideService
     private void chooseVideo() {
         List<String> labels=new ArrayList<>(); List<Intent> intents=new ArrayList<>();
         labels.add("选择本地视频"); intents.add(null);
+        String previous=getPreferences(0).getString("lastVideo","");
+        if (!previous.isEmpty()) {
+            labels.add("继续上次本地视频");
+            intents.add(new Intent(this,VideoActivity.class).setData(Uri.parse(previous))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        }
         Intent browser=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_BROWSER);
         if (browser.resolveActivity(getPackageManager())!=null) { labels.add("打开浏览器"); intents.add(browser); }
         Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -488,60 +498,18 @@ public final class MainActivity extends ComponentActivity implements RideService
                     catch (ActivityNotFoundException error) { toast("未找到可用的视频应用"); }
             }).show();
     }
-    private void history() {
-        File active=service==null ? null : service.activeFile();
-        io.execute(() -> {
-            File[] files=RideService.ridesDirectory(this).listFiles((dir,name) -> name.endsWith(".csv"));
-            List<File> rides=new ArrayList<>(); List<String> labels=new ArrayList<>();
-            if (files!=null) {
-                Arrays.sort(files,(a,b) -> b.getName().compareTo(a.getName()));
-                for (File f:files) {
-                    if (f.equals(active)) continue;
-                    try {
-                        List<RidePoint> rows=RideJournal.read(f); RidePoint first=rows.get(0), last=rows.get(rows.size()-1);
-                        labels.add(new SimpleDateFormat("MM月dd日 HH:mm",Locale.CHINA).format(new Date(first.timestampMs))
-                            +"   "+RideService.duration(last.elapsedMs)
-                            +("stop".equals(last.kind) ? "" : "  中断记录"));
-                        rides.add(f);
-                    } catch (IOException ignored) {}
-                }
-            }
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (rides.isEmpty()) { toast("暂无已保存的骑行。结束骑行后会自动保存。"); return; }
-                new AlertDialog.Builder(this).setTitle("骑行记录")
-                    .setItems(labels.toArray(new String[0]),(d,which) -> exportOptions(rides.get(which)))
-                    .setNegativeButton("关闭",null).show();
-            });
-        });
+    private void openLocalVideo(Uri uri) {
+        try { startActivity(new Intent(this,VideoActivity.class).setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); }
+        catch (ActivityNotFoundException | SecurityException error) { toast("视频不可用，请重新选择"); }
     }
-    private void exportOptions(File csv) {
-        new AlertDialog.Builder(this).setTitle("导出骑行记录")
-            .setItems(new String[]{"导出 FIT 运动记录","导出 CSV 原始数据"},(d,which) -> {
-                io.execute(() -> {
-                    try {
-                        File selected=csv;
-                        if (which==0) {
-                            selected=RideService.fitFor(csv);
-                            if (!selected.exists()) FitExporter.write(selected,RideJournal.read(csv));
-                        }
-                        File file=selected;
-                        runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) return;
-                            exportSource=file;
-                            exportDocument.launch(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                                .addCategory(Intent.CATEGORY_OPENABLE)
-                                .setType(which==0 ? "application/octet-stream" : "text/csv")
-                                .putExtra(Intent.EXTRA_TITLE,file.getName()));
-                        });
-                    } catch (IOException error) { runOnUiThread(() -> toast("记录读取失败，原文件仍保留")); }
-                });
-            }).setNegativeButton("取消",null).show();
+    private void history() {
+        startActivity(new Intent(this,HistoryActivity.class));
     }
     private void about() {
         new AlertDialog.Builder(this).setTitle("骑伴 C1 · "+BuildConfig.VERSION_NAME)
             .setMessage("为 Keep C1 Lite 制作的独立开源应用。\n\n"
-                +"连接单车 → 开始骑行 → 显示悬浮条 → 打开视频 → 结束并保存。\n\n"
+                +"一键开骑（首次选择单车）→ 显示悬浮条 → 打开视频 → 结束并保存。\n\n"
+                +"骑行设置可自选悬浮指标、锁定位置、设定时长与快慢节奏；骑行记录可查看曲线、周统计、批量备份与恢复。\n\n"
                 +"语音播报默认关闭；内置三种离线中文女声，支持试听、语速和播报内容设置，也可选系统离线中文。\n\n"
                 +"记录只保存在本机，不需要账号。功率为单车上报值，未做仪器校准。首版不估算速度和距离。\n\n"
                 +"心率接口接收标准蓝牙心率。GTR 4 是否能广播，需充电后实测。\n\n"

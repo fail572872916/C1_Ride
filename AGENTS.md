@@ -20,10 +20,11 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 | 资料 | 用途 |
 | --- | --- |
 | `README.md`、`docs/quick-start.md` | 当前能力、使用流程、构建方式 |
+| `CHANGELOG.md`、`docs/logging.md` | 版本变化、运行日志标签与获取方式 |
 | `docs/continue.md` | 可复制的接续提示词、交接状态与优先事项 |
 | `docs/design.md` | 主页、悬浮条、语音和无障碍约定 |
 | `docs/verification.md` | 当前版本验证范围与待测项 |
-| `docs/verification-0.2.0.md`、`docs/verification-0.2.1.md` | 已有连接、停踩、记录及语音证据 |
+| `docs/verification-0.2.0.md`、`docs/verification-0.2.1.md`、`docs/verification-0.2.2.md` | 历史连接、停踩、语音和悬浮条证据 |
 | `docs/roadmap.md` | 功能建议和优先级；实施范围以用户当前请求为准 |
 | `THIRD_PARTY_NOTICES.md`、`third_party/README.md` | 协议、语音模型、SDK 的来源和交付要求 |
 
@@ -40,13 +41,18 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 | --- | --- |
 | `BleController.java` | 扫描、连接、GATT 操作队列和断线重连 |
 | `RideService.java` | 后台连接、状态快照、采样、计时和前台通知 |
-| `MainActivity.java`、`RideStyle.java` | 主界面、设置、记录导出和公共样式 |
+| `MainActivity.java`、`RideStyle.java` | 主界面、语音/视频入口和公共样式 |
+| `RideSettings.java`、`RideUi.java` | 开骑、悬浮条、目标设置与原生界面组件 |
+| `HistoryActivity.java`、`RideChart.java` | 历史三图、周统计、系统文件选择器导出与恢复 |
 | `RideOverlay.java` | 悬浮条、位置、手势和返回主页 |
 | `VideoActivity.java`、`VideoDucking.java` | 本地视频和播报期间的音量协调 |
 | `RideAnnouncer.java`、`NaturalVoice.java` | 语音设置、引擎、音频焦点和取消 |
+| `RideLog.java` | 低频关键事件和脱敏错误类型，写系统Logcat |
 | `core/BikeProtocol.java`、`core/HeartRateProtocol.java` | 单车和标准 BLE 心率解析 |
 | `core/RideJournal.java`、`core/FitExporter.java` | CSV 持续记录、恢复读取和 FIT 导出 |
 | `core/SpeechPlan.java` | 真实读数文案和按有效骑行时长调度 |
+| `core/QuickStart.java`、`core/RideTargets.java` | 显式开骑意图、45秒时限、目标及间歇 |
+| `core/RideAnalysis.java`、`core/RideBackup.java`、`core/VoiceCache.java` | 曲线与周统计、校验ZIP合并、32MB短句缓存 |
 
 协议、计时和记录逻辑保持可独立测试。延续现有架构，不为局部修改引入整体框架迁移
 或无关的 SDK、依赖升级。
@@ -59,7 +65,9 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
   GPS、热量或健康结论。
 - 骑行由用户手动开始、暂停、继续和保存。暂停排除在有效用时之外，停止踩踏继续计时。
   改变计时语义必须有明确的用户需求和相应验证。
+  0.3.0 的一键开骑以用户点击为意图，收到有效帧后开始；打开应用不自动建立骑行。
 - 阻力仅显示，不增加调阻命令。保留协议必要的初始化和轮询行为。
+- 运行日志只写关键状态/计数/技术耗时；不写蓝牙身份、路径/URI、文件名、语音正文或逐帧读数。异常仅记录类型，保留定向Logcat说明，不把原始个人日志加入Git。
 - 本机保存、无需账号；不增加 INTERNET 权限、遥测、云端上传或刷机流程。
   标准心率接收使用 180D / 2A37，不假定普通蓝牙配对能提供心率广播。
 - 保留 GPL-3.0、QZ 协议来源及第三方许可证；APK 交付须同时提供完整匹配源码，
@@ -77,8 +85,13 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
   手表测试未完成前，产品说明保留“待测”。
 - QZ 的历史动态实测、147 条真实帧回放、合成心率/FIT 样例和本应用硬件测试分别记录。
   单元测试和协议回放通过不能作为本应用动态骑行通过的证明。
-- 当前红米上，内置 Kokoro 合成一段约 7 秒的试听每次约需 30–34 秒。
-  优化语音时测量首次和后续合成、播放延迟及视频音量恢复；不把现有实现称为实时播报。
+- 0.3.0六项功能及0.3.1关键日志的软件检查通过（25项单测，Lint 0 errors/15 warnings），用户选择实机留待下次。红米只装过0.3.0预备构建，最终SAF修正及日志未再安装；下次先装0.3.1最终APK。
+- 旧版红米内置 Kokoro 的约 7 秒试听每次合成需 30–34 秒。0.3.0 已缩短试听、精简文案、
+  加入本机短句缓存，但没有实机冷/暖延迟数据。分别测同文首次和重复合成、请求至播放及视频音量恢复；
+  不把旧长文与新短文直接作同文性能对比，不称为实时播报。
+- 记录ZIP只包含原始CSV与校验清单，不含设置、设备、FIT和语音缓存；恢复后按需导出FIT。
+  重复跳过、同名不同内容另存，禁止覆盖已有记录。SAF结果可能先于服务绑定，需保留选中URI等待。
+- 0.3.0 新增历史页、设置页、指标组合、锁定手势及提醒未完成实机验收；旧版截图不作新版本通过证据。
 - 中断 CSV 已可重新导出 FIT；进程重启后继续同一场活动骑行尚未实现。
 
 ## 开发与检查

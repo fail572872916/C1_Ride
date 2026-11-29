@@ -35,5 +35,8 @@ separate TTS app, system-engine replacement, or API key is needed.
 To rebuild the SDK, unpack the matching source archive and use its official
 Android build instructions. No changes were made to the SDK or model.
 
-Only debug builds write the fixed preview phrase to private cache as
-`voice-preview.wav` for verification. Ride summaries are not cached as audio.
+Only debug builds additionally write the fixed preview phrase to private cache as
+`voice-preview.wav` for verification. Since 0.3.0, synthesized sentences (including
+ride-summary sentences) may also be reused from an app-private PCM cache, bounded
+to 32 MB. Keys include the model, voice, speed and exact sentence. This cache is
+never uploaded or included in ride backups, and can be cleared by the OS.

@@ -12,6 +12,7 @@ __pycache__/
 *.apks
 *.hprof
 *.log
+c1ride-log*.txt
 *.wav
 .env
 .env.*

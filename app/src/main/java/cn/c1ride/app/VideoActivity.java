@@ -42,14 +42,16 @@ public final class VideoActivity extends Activity {
         position=state==null ? 0 : state.getInt("position",0);
         VideoDucking.attach(audioLevel);
         video.setOnPreparedListener(prepared -> {
+            RideLog.event("C1Video","prepared");
             player=prepared; audioLevel.changed(ducked); video.seekTo(position); video.start();
         });
         video.setOnErrorListener((player,what,extra) -> {
+            RideLog.event("C1Video","playback_failed what="+what+" extra="+extra);
             Toast.makeText(this,"无法播放此文件，请尝试系统视频播放器",Toast.LENGTH_LONG).show();
             finish(); return true;
         });
         try { video.setVideoURI(uri); }
-        catch (SecurityException error) { finish(); }
+        catch (SecurityException error) { RideLog.warning("C1Video","video_permission_denied",error); finish(); }
     }
     @Override public void onSaveInstanceState(Bundle out) {
         out.putInt("position",video.getCurrentPosition()); super.onSaveInstanceState(out);

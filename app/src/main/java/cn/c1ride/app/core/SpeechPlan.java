@@ -36,6 +36,19 @@ public final class SpeechPlan {
     public static int validInterval(int seconds) {
         return seconds==30 || seconds==60 || seconds==180 || seconds==300 ? seconds : 60;
     }
+    /** Less wording, same units and missing-value rules. Exact sentences can be reused offline. */
+    public static String concise(long elapsedMs,boolean hasRide,boolean recording,
+                                 int cadence,int power,int heart,int fields) {
+        StringBuilder words=new StringBuilder();
+        if (hasRide && !recording) words.append("已暂停。");
+        words.append(hasRide || elapsedMs>0 ? "用时"+duration(elapsedMs)+"。" : "尚未开骑。");
+        boolean available=false;
+        if ((fields&CADENCE)!=0 && cadence>=0) { words.append("踏频").append(cadence).append("转每分。"); available=true; }
+        if ((fields&POWER)!=0 && power>=0) { words.append("功率").append(power).append("瓦。"); available=true; }
+        if ((fields&HEART)!=0 && heart>0) { words.append("心率").append(heart).append("次每分。"); available=true; }
+        if (!available && (fields&ALL)!=0) words.append("等待读数。");
+        return words.toString();
+    }
     public static final class Schedule {
         private long next;
         private int interval=60;

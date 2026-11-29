@@ -20,6 +20,8 @@ final class RideOverlay {
     private TextView rpm, watts, heart, time;
     private ImageButton close;
     private int statusIcon;
+    private int fields=15;
+    private boolean locked;
     private WindowManager.LayoutParams params;
 
     /** Wrap whole readings on narrow screens instead of shrinking or clipping their text. */
@@ -68,13 +70,18 @@ final class RideOverlay {
     boolean show() {
         if (shown()) return true;
         if (!Settings.canDrawOverlays(context)) return false;
+        SharedPreferences prefs=context.getSharedPreferences("overlay",0);
+        fields=prefs.getInt("fields",15)&15; if (fields==0) fields=15;
+        locked=prefs.getBoolean("locked",false);
+        int opacity=Math.max(75,Math.min(100,prefs.getInt("opacity",95)));
         root=new DragLayout(); root.setPadding(dp(4),0,0,0);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        root.setBackground(RideStyle.interactive(context,OVERLAY,24,true));
+        root.setBackground(RideStyle.interactive(context,(Math.round(opacity*255f/100)<<24)|(INK&0xFFFFFF),24,true));
         rpm=metric("rpm","999"); watts=metric("W","999"); heart=metric("bpm","199");
         heart.setVisibility(View.GONE);
         time=metric("","00:00:00"); time.setTextSize(14);
         time.setMinimumWidth(Math.round(time.getPaint().measureText("00:00:00"))+dp(36));
+        if ((fields&8)==0) time.setMinimumWidth(dp(48));
         time.setText("00:00"); time.setTextDirection(View.TEXT_DIRECTION_LTR);
         setStatus(R.drawable.ic_overlay_idle);
         close=new ImageButton(context); close.setImageResource(R.drawable.ic_overlay_close);
@@ -89,7 +96,6 @@ final class RideOverlay {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT);
         params.gravity=Gravity.TOP | Gravity.START;
-        SharedPreferences prefs=context.getSharedPreferences("overlay",0);
         params.x=prefs.getInt("x",dp(8)); params.y=prefs.getInt("y",dp(100)); clamp();
         View.OnTouchListener drag=new View.OnTouchListener() {
             float downX,downY;
@@ -104,7 +110,10 @@ final class RideOverlay {
                 if (e.getAction()==MotionEvent.ACTION_MOVE) {
                     float dx=e.getRawX()-downX, dy=e.getRawY()-downY;
                     moved|=Math.abs(dx)+Math.abs(dy)>dp(8);
-                    if (moved) { v.setPressed(false); params.x=x+(int)dx; params.y=y+(int)dy; clamp(); updateWindow(); }
+                    if (moved) {
+                        v.setPressed(false);
+                        if (!locked) { params.x=x+(int)dx; params.y=y+(int)dy; clamp(); updateWindow(); }
+                    }
                     return true;
                 }
                 if (e.getAction()==MotionEvent.ACTION_UP) {
@@ -122,8 +131,12 @@ final class RideOverlay {
         for (int i=0;i<root.getChildCount()-1;i++) {
             root.getChildAt(i).setOnClickListener(open); root.getChildAt(i).setOnTouchListener(drag);
         }
-        try { manager.addView(root,params); return true; }
-        catch (RuntimeException error) { root=null; statusIcon=0; return false; }
+        try {
+            manager.addView(root,params);
+            RideLog.event("C1Overlay","shown fields="+fields+" locked="+locked); return true;
+        } catch (RuntimeException error) {
+            RideLog.warning("C1Overlay","show_failed",error); root=null; statusIcon=0; return false;
+        }
     }
     private TextView metric(String unit,String reserve) {
         TextView value=new TextView(context); value.setTextSize(18); value.setTextColor(WHITE);
@@ -166,8 +179,10 @@ final class RideOverlay {
         heart.setText(reading(value(s.heart),"bpm"));
         boolean showHeart=s.heart>=0 || (s.heartStatus!=null
             && (s.heartStatus.startsWith("已连接") || s.heartStatus.equals("心率数据已超时")));
-        heart.setVisibility(showHeart ? View.VISIBLE : View.GONE);
-        time.setText(RideService.duration(s.elapsedMs));
+        rpm.setVisibility((fields&1)!=0 ? View.VISIBLE : View.GONE);
+        watts.setVisibility((fields&2)!=0 ? View.VISIBLE : View.GONE);
+        heart.setVisibility(showHeart && (fields&4)!=0 ? View.VISIBLE : View.GONE);
+        time.setText((fields&8)!=0 ? RideService.duration(s.elapsedMs) : "");
         String state=s.recording ? "记录中" : s.hasRide ? "已暂停" : "未开始";
         setStatus(s.recording ? R.drawable.ic_overlay_record : s.hasRide ? R.drawable.ic_overlay_pause : R.drawable.ic_overlay_idle);
         rpm.setContentDescription("踏频 "+value(s.cadence)+" 转每分钟，点击返回骑行");
@@ -183,6 +198,7 @@ final class RideOverlay {
     private String value(int n) { return n<0 ? "—" : Integer.toString(n); }
     void hide() {
         if (root==null) return;
+        RideLog.event("C1Overlay","hidden");
         try { manager.removeView(root); } catch (IllegalArgumentException ignored) {}
         root=null; statusIcon=0;
     }

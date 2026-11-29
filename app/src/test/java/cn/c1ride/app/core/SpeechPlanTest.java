@@ -4,6 +4,11 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class SpeechPlanTest {
+    @Test public void conciseSpeechRetainsUnitsZerosSelectionAndMissingValues() {
+        assertEquals("用时30秒。踏频0转每分。功率0瓦。",SpeechPlan.concise(30000,true,true,0,0,-1,SpeechPlan.ALL));
+        assertEquals("已暂停。用时1分。心率125次每分。",SpeechPlan.concise(60000,true,false,60,100,125,SpeechPlan.HEART));
+        assertEquals("尚未开骑。等待读数。",SpeechPlan.concise(0,false,false,-1,-1,0,SpeechPlan.ALL));
+    }
     @Test public void realZerosAreSpokenButMissingHeartIsSkipped() {
         assertEquals("骑行用时30秒。踏频每分钟0转。功率0瓦。",
             SpeechPlan.summary(30000,true,true,0,0,-1,SpeechPlan.ALL));

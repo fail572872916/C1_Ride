@@ -1,0 +1,39 @@
+# Offline voice inputs
+
+The Java application is GPL-3.0. The following unmodified third-party inputs are
+redistributed with their upstream licenses. No cloud voice API is used.
+
+| Input | Pinned source | SHA-256 |
+| --- | --- | --- |
+| `app/libs/sherpa-onnx-2.0.2.aar` | https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.2/sherpa-onnx-2.0.2.aar | `6420cfb86c2ef8462dadd77b2202b7430487bdfb2bc715e9ce2864871209a80e` |
+| `sherpa-onnx-2.0.2-source.tar.gz` | https://codeload.github.com/k2-fsa/sherpa-onnx/tar.gz/refs/tags/v2.0.2 | `187627fa17a2a6d7024cd32f5bbcf8ff414151c14f739532940c24aa7cdc7d69` |
+| `model.int8.onnx` | Model directory below | `05d793700b0b507f760c183c0e39bdd6a97b43d32fdc7bf7b54a5179f1b11222` |
+
+The complete Kokoro-int8 asset directory was extracted unchanged from the
+official engine APK linked by the sherpa Android engine documentation:
+
+- Documentation: https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html
+- APK: https://huggingface.co/csukuangfj2/sherpa-onnx-apk/resolve/main/tts-engine-new/2.0.2/sherpa-onnx-2.0.2-arm64-v8a-eng-tts-engine-kokoro-int8-multi-lang-v1_1.apk
+- Original model: https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+- All 22 asset-file hashes: `voice-assets-manifest.json`.
+- Presets: `zf_001` = speaker 3, `zf_002` = 4, `zf_003` = 5, as recorded
+  in the model's `speaker2id` metadata. Preset names do not assert a human listening test.
+
+The AAR supplies arm64-v8a, armeabi-v7a, x86, and x86_64 libraries. Its native
+ONNX Runtime identifies as 1.28.2 and matches the corresponding binary in:
+https://github.com/csukuangfj/onnxruntime-libs/releases/download/v1.28.2/onnxruntime-android-1.28.2.zip
+The sherpa source archive includes the native build scripts and pinned dependency URLs/hashes.
+
+The ONNX Runtime ZIP/AAR omits standalone notice files. The shared MIT license
+and a conservative upstream third-party notice snapshot were preserved from
+the official `onnxruntime` 1.32.0 PyPI wheel (`onnxruntime/LICENSE` and
+`onnxruntime/ThirdPartyNotices.txt`): https://pypi.org/project/onnxruntime/1.32.0/
+This notice snapshot does not change or upgrade the bundled runtime version.
+
+To rebuild C1 Ride, use the included AAR and assets directly; no model conversion,
+separate TTS app, system-engine replacement, or API key is needed.
+To rebuild the SDK, unpack the matching source archive and use its official
+Android build instructions. No changes were made to the SDK or model.
+
+Only debug builds write the fixed preview phrase to private cache as
+`voice-preview.wav` for verification. Ride summaries are not cached as audio.

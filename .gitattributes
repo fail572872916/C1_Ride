@@ -1,0 +1,19 @@
+# Normalize project text while preserving upstream assets below.
+* text=auto
+
+# Keep executable wrapper portable and Windows launchers native.
+/gradlew text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jar binary
+/third_party/*.tar.gz binary
+
+# Preserve upstream asset bytes for voice-assets-manifest.json verification.
+/app/src/main/assets/** -text
+/app/src/main/assets/** linguist-vendored
+/third_party/** linguist-vendored
+
+# Offline voice dependencies; clone with Git LFS before building.
+/app/libs/*.aar filter=lfs diff=lfs merge=lfs -text
+/app/src/main/assets/kokoro-int8-multi-lang-v1_1/model.int8.onnx filter=lfs diff=lfs merge=lfs -text
+/app/src/main/assets/kokoro-int8-multi-lang-v1_1/voices.bin filter=lfs diff=lfs merge=lfs -text

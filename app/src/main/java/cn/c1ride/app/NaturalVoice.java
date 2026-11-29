@@ -1,0 +1,141 @@
+package cn.c1ride.app;
+
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import com.k2fsa.sherpa.onnx.GeneratedAudio;
+import com.k2fsa.sherpa.onnx.OfflineTts;
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig;
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig;
+import cn.c1ride.app.core.VoiceCallback;
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+
+/** App-local Kokoro inference. Native access and track release are confined to one worker. */
+final class NaturalVoice implements AutoCloseable {
+    private static final String MODEL="kokoro-int8-multi-lang-v1_1/";
+    private final Context context;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final AtomicLong generation=new AtomicLong();
+    private final Object trackLock=new Object();
+    private AudioTrack activeTrack;
+    private OfflineTts model;
+    private volatile boolean closed;
+
+    NaturalVoice(Context c) { context=c.getApplicationContext(); }
+
+    void prepare(Consumer<Boolean> result) {
+        worker.execute(() -> {
+            boolean success=false;
+            try {
+                OfflineTtsConfig config=new OfflineTtsConfig();
+                OfflineTtsKokoroModelConfig kokoro=config.getModel().getKokoro();
+                kokoro.setModel(MODEL+"model.int8.onnx");
+                kokoro.setVoices(MODEL+"voices.bin");
+                kokoro.setTokens(MODEL+"tokens.txt");
+                kokoro.setLexicon(MODEL+"lexicon-us-en.txt,"+MODEL+"lexicon-zh.txt");
+                config.getModel().setNumThreads(Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors())));
+                config.setRuleFsts(MODEL+"date-zh.fst,"+MODEL+"number-zh.fst,"+MODEL+"phone-zh.fst");
+                model=new OfflineTts(context.getAssets(),config);
+                success=model.numSpeakers()>5 && model.sampleRate()>0;
+                Log.i("C1Voice","natural model ready speakers="+model.numSpeakers()+" sampleRate="+model.sampleRate());
+            } catch (RuntimeException | LinkageError error) {
+                Log.w("C1Voice","Natural voice unavailable",error);
+            }
+            boolean ready=success;
+            main.post(() -> { if (!closed) result.accept(ready); });
+        });
+    }
+
+    void synthesize(String text,int speaker,float speed,boolean preview,
+                    Consumer<GeneratedAudio> result,Runnable failed) {
+        long request=generation.incrementAndGet();
+        worker.execute(() -> {
+            if (cancelled(request)) return;
+            long began=android.os.SystemClock.elapsedRealtime();
+            try {
+                GeneratedAudio audio=model.generateWithCallback(text,speaker,speed,
+                    new VoiceCallback(() -> cancelled(request)));
+                if (cancelled(request)) return;
+                if (audio.getSamples().length==0) throw new IllegalStateException("Empty voice output");
+                // Only fixed, non-personal preview text is saved, only in debug builds, in private cache.
+                if (preview && BuildConfig.DEBUG) {
+                    boolean saved=audio.save(new File(context.getCacheDir(),"voice-preview.wav").getAbsolutePath());
+                    Log.i("C1Voice","fixed preview cached="+saved);
+                }
+                Log.i("C1Voice","natural generated sid="+speaker+" speed="+speed+" samples="+audio.getSamples().length
+                    +" synthesisMs="+(android.os.SystemClock.elapsedRealtime()-began));
+                main.post(() -> { if (!cancelled(request)) result.accept(audio); });
+            } catch (RuntimeException | LinkageError error) {
+                Log.w("C1Voice","Natural synthesis failed",error);
+                main.post(() -> { if (!cancelled(request)) failed.run(); });
+            }
+        });
+    }
+
+    void play(GeneratedAudio audio,AudioAttributes attributes,Runnable started,Consumer<Boolean> finished) {
+        long request=generation.get();
+        worker.execute(() -> {
+            if (cancelled(request)) return;
+            AudioTrack track=null;
+            boolean failed=false;
+            try {
+                float[] samples=audio.getSamples();
+                track=new AudioTrack.Builder().setAudioAttributes(attributes)
+                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(audio.getSampleRate())
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.length*4).build();
+                synchronized (trackLock) {
+                    if (cancelled(request)) return;
+                    activeTrack=track;
+                }
+                // A MODE_STATIC track becomes INITIALIZED only after its first successful write.
+                if (track.write(samples,0,samples.length,AudioTrack.WRITE_BLOCKING)!=samples.length
+                        || track.getState()!=AudioTrack.STATE_INITIALIZED)
+                    throw new IllegalStateException("Cannot load voice audio");
+                synchronized (trackLock) {
+                    if (cancelled(request)) return;
+                    track.play();
+                }
+                main.post(() -> { if (!cancelled(request)) started.run(); });
+                long deadline=android.os.SystemClock.elapsedRealtime()+samples.length*1000L/audio.getSampleRate()+3000;
+                while (!cancelled(request) && track.getPlaybackHeadPosition()<samples.length) {
+                    if (android.os.SystemClock.elapsedRealtime()>deadline) throw new IllegalStateException("Voice playback timed out");
+                    Thread.sleep(20);
+                }
+            } catch (RuntimeException | InterruptedException error) {
+                failed=true; Log.w("C1Voice","Natural playback failed",error);
+            } finally {
+                synchronized (trackLock) {
+                    if (track!=null) track.release();
+                    activeTrack=null;
+                }
+                boolean error=failed;
+                main.post(() -> { if (!cancelled(request)) finished.accept(error); });
+            }
+        });
+    }
+
+    private boolean cancelled(long request) { return closed || generation.get()!=request; }
+    void stop() {
+        generation.incrementAndGet();
+        synchronized (trackLock) {
+            if (activeTrack!=null) try { activeTrack.pause(); activeTrack.flush(); }
+            catch (IllegalStateException ignored) { /* Worker releases the track. */ }
+        }
+    }
+    @Override public void close() {
+        if (closed) return;
+        closed=true; stop();
+        worker.execute(() -> { if (model!=null) { model.release(); model=null; } });
+        worker.shutdown();
+    }
+}

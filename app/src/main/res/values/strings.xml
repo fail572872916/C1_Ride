@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">骑伴 C1</string>
+    <string name="voice_entry">语音播报：%1$s</string>
+</resources>

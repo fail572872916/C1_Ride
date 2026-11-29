@@ -1,0 +1,112 @@
+[
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/LICENSE",
+    "size": 11358,
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/README.md",
+    "size": 114,
+    "sha256": "e2d39356ea4d67ac15c39a7e5a238ea12b0f6fb8a55bb0c87bc2f659eb1cf7ac"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/date-zh.fst",
+    "size": 59154,
+    "sha256": "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/README.md",
+    "size": 683,
+    "sha256": "8bcc7c2ed7dff082d9a99c09de0bfd72249bf3b5c4298a3af328da40cbd8cfd1"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/generate_user_dict.py",
+    "size": 545,
+    "sha256": "24541017b4b60d8e1ad94a5165f7097d2fd107d4ceecbf13583dd37682fdd2a7"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/hmm_model.utf8",
+    "size": 519739,
+    "sha256": "f17790586ac86dd048c8adffed052c4bd2b28ed0682972c1275e59040c0589a7"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/idf.utf8",
+    "size": 5998717,
+    "sha256": "dbd1e03d72b2263cc8d84a4304ed77677eed9e7deaf43a1a5133bbba9733b535"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/jieba.dict.utf8",
+    "size": 5071204,
+    "sha256": "3043b77068e09c9904f27cad82f12b6ebe9dbdb5aeff3b25e45ab7f9c1122b55"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/pos_dict/char_state_tab.utf8",
+    "size": 327139,
+    "sha256": "28b7be1dd7369766a51445af4d42e9a2ba4bf374c13be5bc1ca7721e27271dbb"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/pos_dict/prob_emit.utf8",
+    "size": 1687686,
+    "sha256": "c33c4cb7edf3b3a5947df7209b6e9f267eae1f21335d9e2bd2521ea07105457a"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/pos_dict/prob_start.utf8",
+    "size": 4347,
+    "sha256": "13623ea0e9300bdb597cb2da28770b7b385d6c0098d66e516083fb01b6bd5d96"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/pos_dict/prob_trans.utf8",
+    "size": 124159,
+    "sha256": "f22363e2307408293d180c6f9f6b5cb75879d52f722f7764fa2d3d0ae2400236"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/stop_words.utf8",
+    "size": 8974,
+    "sha256": "b788b8a939d2e2fe079abd579ea98f12f9fb84370bfd0dddd81bb9381f7ab42c"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/dict/user.dict.utf8",
+    "size": 829194,
+    "sha256": "5faabcd0c52adf512de77fd7eee3d556da8c98b50f493b47c66a981b3a24959c"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/lexicon-gb-en.txt",
+    "size": 6366635,
+    "sha256": "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/lexicon-us-en.txt",
+    "size": 5956885,
+    "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/lexicon-zh.txt",
+    "size": 2120131,
+    "sha256": "fea060803db3e59193987f1a3436f56917bda09f3b3595b6588e46ae60cebf93"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/model.int8.onnx",
+    "size": 114203914,
+    "sha256": "05d793700b0b507f760c183c0e39bdd6a97b43d32fdc7bf7b54a5179f1b11222"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/number-zh.fst",
+    "size": 64482,
+    "sha256": "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/phone-zh.fst",
+    "size": 88630,
+    "sha256": "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/tokens.txt",
+    "size": 1111,
+    "sha256": "931ab2df2400cd65d580a22402024c2347ced8ae9ea300e545144b1aacc48e14"
+  },
+  {
+    "file": "assets/kokoro-int8-multi-lang-v1_1/voices.bin",
+    "size": 53790720,
+    "sha256": "e64a5a581d8c2a350d848f51c3121657cd83aa07ed6109172177345874a7244c"
+  }
+]

@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.C1Ride.Base" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#126C79</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#EFF4F5</item>
+        <item name="android:navigationBarColor">#183740</item>
+        <item name="android:windowBackground">#EFF4F5</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="Theme.C1Ride" parent="Theme.C1Ride.Base" />
+</resources>

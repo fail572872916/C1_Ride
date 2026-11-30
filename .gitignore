@@ -19,3 +19,9 @@ c1ride-log*.txt
 .env.*
 !.env.example
 rides/
+
+# Local deliveries, research, device evidence, and working files.
+/deliverables/
+/outputs/
+/work/
+/BZT-AL10-Android11-排查记录.md

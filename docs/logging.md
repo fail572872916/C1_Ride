@@ -34,9 +34,9 @@ adb -s DEVICE_SERIAL logcat -d -v threadtime C1Ride:I C1Ble:I C1History:I C1Over
 | C1Voice | 请求/开始/完成/取消、过期跳过、音频焦点、模型准备、缓存命中数与合成耗时 |
 | C1Video | 本地视频准备/错误码、语音降音量及播放器进度 |
 
-## dev-tts 语音诊断（未发布源码）
+## dev-tts 语音诊断（0.3.2）
 
-以下事件使用 `C1Voice` 标签；已交付 0.3.1 APK 不含这些事件。
+以下事件使用 `C1Voice` 标签；0.3.2 测试包已包含，旧 0.3.1 APK 不含这些事件。
 
 | 事件 | 含义与字段 |
 | --- | --- |

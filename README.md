@@ -2,16 +2,42 @@
 
 为 Keep C1 Lite 制作的独立安卓应用：一边看视频，一边查看踏频、单车功率和骑行用时，并把记录保存在本机。
 
-最近已交付版本 `0.3.1`，包名 `cn.c1ride.app`，GPL-3.0。已交付包包含匹配的应用源码、语音模型、SDK 与 SDK 源码。
-
-当前源码新增 **dev-tts 优先语音及诊断日志**，尚未打包或安装，版本号仍为 `0.3.1`。
-已交付 APK 不含这次接入；可选 SDK 需在本机提供，未放入 Git。见下方语音与编译说明。
+当前测试包为 `0.3.2` / versionCode `7`，包名 `cn.c1ride.app`，GPL-3.0。
+已打包 **dev-tts 优先语音及诊断日志**，尚未安装或实机验证新声音。
+本地交付包含匹配的完整应用源码、语音模型、sherpa SDK 与对应源码，以及用户提供的 dev-tts AAR；
+不包含 dev-tts 内部源码。该可选 AAR 未放入 Git，见下方语音与编译说明。
 
 新增记住单车的一键开骑、语音短句缓存、历史曲线与最近 8 周统计、悬浮条自定义、
 目标与间歇提醒、全部记录 ZIP 备份恢复。当前源码编译和 35 项单元测试通过，
 含 dev-tts 时 Lint 为 0 errors / 18 warnings；完整实机验收按用户安排留待下次，语音实际提速幅度尚未测量。
 
-0.3.1补充关键运行日志，保留本机与离线使用方式。见[更新日志](CHANGELOG.md)、[日志获取说明](docs/logging.md)、[下次继续提示词](docs/continue.md)。
+0.3.1补充关键运行日志，保留本机与离线使用方式。见[项目历程](docs/history.md)、[更新日志](CHANGELOG.md)、[日志获取说明](docs/logging.md)、[下次继续提示词](docs/continue.md)。
+
+## 在 Android Studio 中打开
+
+打开包含 `settings.gradle.kts` 的项目根目录，等待 Gradle 同步后选择 `app` 运行。
+Android 工程、Git 和说明资料现已集中在这一层：
+
+```text
+项目根目录/
+├─ app/                      # Android 应用、测试和本机 SDK
+├─ gradle/                   # Gradle Wrapper
+├─ build.gradle.kts
+├─ settings.gradle.kts
+├─ gradle.properties
+├─ gradlew / gradlew.bat
+├─ README.md / AGENTS.md / CHANGELOG.md
+├─ docs/                     # 使用说明、接续提示词、验证记录和配图
+├─ third_party/              # 依赖来源、模型清单和对应源码
+├─ licenses/                 # 第三方许可证
+└─ tools/                    # 开发校验工具
+```
+
+本工作区的 `deliverables/` 仅保留当前 `C1-Ride-0.3.2/` 交付，旧版目录已按用户要求清理，
+历程和各版变化见[项目历程](docs/history.md)。排查资料 `outputs/` 与临时工作目录 `work/` 仍保留在根目录。
+这些本机目录均由 Git 忽略；`local.properties`、构建缓存和本机 dev-tts AAR 同样不进入 Git。
+本机已在 `app/libs/speech-broadcast-1.0.0.aar` 备好用户提供的 SDK，Android Studio 默认构建会包含推荐语音；
+从 Git 克隆到其他电脑时仍需按下方编译说明自行准备该 AAR。
 
 ## 界面预览
 
@@ -39,6 +65,7 @@ flowchart LR
 
 | 想做什么 | 看这里 |
 | --- | --- |
+| 回顾从 QZ 试验到当前版本的变化 | [项目历程与版本变动](docs/history.md)、[更新日志](CHANGELOG.md) |
 | 连接单车、看视频、保存记录 | [使用说明](docs/quick-start.md) |
 | 下次让 Agent 接着开发 | [继续开发提示词与交接状态](docs/continue.md) |
 | 了解开发规则和用户偏好 | [项目 Agent 说明](AGENTS.md) |
@@ -89,7 +116,7 @@ SDK 未包含、初始化或请求失败、开始播放前等待超过 15 秒时
 主页点 **语音播报：关闭**，先点 **试听声音**。仍可手动选择三种内置离线女声
 （Kokoro zf_001 / 002 / 003）或系统离线中文，并设置舒缓/自然/轻快三档备用语速。
 已有原音色、语速与开关保留；新语音优先开关另行保存，原音色用作自动备用。
-已交付 0.3.1 APK 仍默认内置女声 01、自然语速 0.95 倍。**立即播报骑行数据** 读取当前真实状态。
+0.3.2 测试包已包含推荐声音；旧 0.3.1 APK 默认内置女声 01、自然语速 0.95 倍。**立即播报骑行数据** 读取当前真实状态。
 开启 **定时语音播报** 后选择
 间隔和项目，设置立即保存在本机。默认关闭；立即试听不会自动开启定时播报。
 
@@ -179,7 +206,8 @@ git lfs fsck
 不提供 SDK 且默认位置不存在时，构建仍可用，推荐声音自动改用原有声音。
 含 SDK 的构建会加入 Kotlin stdlib 2.0.21 和 coroutines-android 1.6.4；没有独立 TTS 应用或 HTTP 服务配置。
 目前 SDK 的 `libbd_ettf.so` 仍有 16 KB 内存页对齐警告，见[验证记录](docs/verification.md)。
-本轮仅验证源码编译、测试及检查，未执行上述 APK 打包命令。
+0.3.2 已使用真实 AAR 完成 APK 打包、35 项单测及 Lint，检查签名与 0.3.1 一致。
+本地源码交付 ZIP 已在默认位置附上用户提供的 AAR，Git 克隆仍需单独准备。
 
 如果用命令行并需要 HTTP 代理，可给 Gradle 添加自己代理的 `-Dhttps.proxyHost`、`-Dhttps.proxyPort`、`-Dhttp.proxyHost`、`-Dhttp.proxyPort` 参数，无需改系统代理。
 
@@ -187,7 +215,8 @@ git lfs fsck
 
 35 项 JUnit 测试涵盖原有 25 项协议、记录、语音规则和 JNI 回调、开骑意图、目标时序、
 曲线断点与周统计、语音缓存、备份校验，以及 10 项新 SDK API 绑定、取消、旧回调失效和释放测试。
-含 AAR 的编译、重复类检查、原生库合并、单测及 Lint 通过；不含 AAR 的编译与单测也通过。
+0.3.2 含 AAR 的完整构建、单测及 Lint 通过；APK 内 SDK 类、Voice.zip、22 项原有模型资源、权限和签名检查通过。
+此前不含 AAR 的编译与单测也通过；本轮没有重复构建该变体。
 147 条先前真实单车帧回放
 最高为 32 rpm；心率与 FIT 边界数据为合成样例，均不能代替本应用动态踩踏实测。
 当前含 AAR 时 Lint 为 0 errors / 18 warnings，新增上游原生库 16 KB 对齐警告。

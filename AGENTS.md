@@ -46,7 +46,7 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 | `HistoryActivity.java`、`RideChart.java` | 历史三图、周统计、系统文件选择器导出与恢复 |
 | `RideOverlay.java` | 悬浮条、位置、手势和返回主页 |
 | `VideoActivity.java`、`VideoDucking.java` | 本地视频和播报期间的音量协调 |
-| `RideAnnouncer.java`、`NaturalVoice.java` | 语音设置、引擎、音频焦点和取消 |
+| `RideAnnouncer.java`、`DevTtsVoice.java`、`NaturalVoice.java` | 语音设置、可选dev-tts适配、原有离线引擎、音频焦点和取消 |
 | `RideLog.java` | 低频关键事件和脱敏错误类型，写系统Logcat |
 | `core/BikeProtocol.java`、`core/HeartRateProtocol.java` | 单车和标准 BLE 心率解析 |
 | `core/RideJournal.java`、`core/FitExporter.java` | CSV 持续记录、恢复读取和 FIT 导出 |
@@ -85,7 +85,9 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
   手表测试未完成前，产品说明保留“待测”。
 - QZ 的历史动态实测、147 条真实帧回放、合成心率/FIT 样例和本应用硬件测试分别记录。
   单元测试和协议回放通过不能作为本应用动态骑行通过的证明。
-- 0.3.0六项功能及0.3.1关键日志的软件检查通过（25项单测，Lint 0 errors/15 warnings），用户选择实机留待下次。红米只装过0.3.0预备构建，最终SAF修正及日志未再安装；下次先装0.3.1最终APK。
+- 0.3.0六项功能及0.3.1关键日志的软件检查通过（25项单测，Lint 0 errors/15 warnings），用户选择实机留待下次。红米只装过0.3.0预备构建，最终SAF修正及日志未再安装；验收该基线时使用0.3.1最终APK。
+- 当前源码另有未发布dev-tts优先语音，版本号仍0.3.1，未打包/安装。含本机真实AAR的编译、重复类/原生库合并、35项单测及Lint通过（0 errors/18 warnings）；无AAR编译/35项单测也通过。上游libbd_ettf.so的16KB对齐警告未解决。验证新声音需构建对应APK，旧0.3.1不能用于验收它。
+- dev-tts AAR由本机单独提供，通过`-PdevTtsAar`或忽略的app/libs位置接入，不加入Git。默认优先推荐声音，保留原音色/语速/开关作备用；SDK无就绪回调及音色/语速设置API，不宣称固定女声或所用系统声音必然离线。
 - 旧版红米内置 Kokoro 的约 7 秒试听每次合成需 30–34 秒。0.3.0 已缩短试听、精简文案、
   加入本机短句缓存，但没有实机冷/暖延迟数据。分别测同文首次和重复合成、请求至播放及视频音量恢复；
   不把旧长文与新短文直接作同文性能对比，不称为实时播报。

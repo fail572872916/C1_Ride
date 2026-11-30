@@ -20,7 +20,7 @@ public final class RideService extends Service implements BleController.Listener
         public boolean recording, hasRide, overlay, quickStarting, archiveBusy;
         public boolean voiceEnabled, voiceReady, voiceSpeaking;
         public int voiceInterval=60, voiceFields=SpeechPlan.ALL;
-        public int voiceChoice=0, voiceSpeed=95;
+        public int voiceChoice=RideAnnouncer.DEV_TTS, voiceSpeed=95;
         public boolean voiceConcise;
         public long elapsedMs;
         public String bikeStatus, heartStatus, message, voiceStatus, lastSpeech, voiceName, targetStatus;

@@ -2,11 +2,14 @@
 
 为 Keep C1 Lite 制作的独立安卓应用：一边看视频，一边查看踏频、单车功率和骑行用时，并把记录保存在本机。
 
-版本 `0.3.1`，包名 `cn.c1ride.app`，GPL-3.0。应用 Java 源码、语音模型、SDK 与匹配的 SDK 源码随 APK 提供。
+最近已交付版本 `0.3.1`，包名 `cn.c1ride.app`，GPL-3.0。已交付包包含匹配的应用源码、语音模型、SDK 与 SDK 源码。
+
+当前源码新增 **dev-tts 优先语音及诊断日志**，尚未打包或安装，版本号仍为 `0.3.1`。
+已交付 APK 不含这次接入；可选 SDK 需在本机提供，未放入 Git。见下方语音与编译说明。
 
 新增记住单车的一键开骑、语音短句缓存、历史曲线与最近 8 周统计、悬浮条自定义、
-目标与间歇提醒、全部记录 ZIP 备份恢复。构建、25 项单元测试及 Lint 已通过；
-本轮功能实机验收按用户安排留待下次，语音实际提速幅度尚未测量。
+目标与间歇提醒、全部记录 ZIP 备份恢复。当前源码编译和 35 项单元测试通过，
+含 dev-tts 时 Lint 为 0 errors / 18 warnings；完整实机验收按用户安排留待下次，语音实际提速幅度尚未测量。
 
 0.3.1补充关键运行日志，保留本机与离线使用方式。见[更新日志](CHANGELOG.md)、[日志获取说明](docs/logging.md)、[下次继续提示词](docs/continue.md)。
 
@@ -26,7 +29,7 @@ flowchart LR
     Bike[Keep C1 Lite] -->|蓝牙：踏频、功率、阻力| App[骑伴 C1]
     Heart[标准 BLE 心率设备] -.->|可选；GTR 4 待测| App
     App --> Overlay[视频上方的紧凑悬浮条]
-    App --> Voice[离线中文播报]
+    App --> Voice[中文播报与离线备用声音]
     App --> Files[本机 CSV 与 FIT 记录]
     Files --> History[三项历史曲线与最近 8 周统计]
     Files --> Backup[全部记录 ZIP 备份与恢复]
@@ -57,7 +60,7 @@ flowchart LR
 - 用户自定时长目标及轻松/稍快循环提醒；按有效骑行时间运行，暂停时停止推进。
 - 通过系统文件选择器备份全部原始 CSV，校验后合并恢复；相同内容跳过，同名不同记录另存，已有记录保留。
 - 新版仪表主页，骑行操作固定在底部，宽屏四列读数，大字体自动换列。
-- 离线中文语音：30 秒 / 1 分钟 / 3 分钟 / 5 分钟间隔，可选踏频、功率、心率，
+- 中文语音：优先 dev-tts，可选原有离线声音；30 秒 / 1 分钟 / 3 分钟 / 5 分钟间隔，可选踏频、功率、心率，
   始终播报用时；支持立即播报、停止播报及开始/暂停/继续/保存提示。
 
 最低系统为 Android 8.0（API 26），目标 API 35。当前实测设备为 Redmi Note 7 / Android 13；华为 C5 尚未实测。
@@ -77,21 +80,28 @@ flowchart LR
 
 ## 语音播报
 
-主页点 **语音播报：关闭**，先点 **试听声音**。默认内置中文女声 01（Kokoro zf_001）、
-自然语速 0.95 倍；还可选女声 02/03、系统离线中文，以及舒缓/自然/轻快三档语速。
-声音和语速只对本应用生效，自动记住。**立即播报骑行数据** 读取当前真实状态。
+当前源码默认优先 **推荐中文语音**，接入 [dev-tts / SpeechBroadcastKit 1.0.0](https://gitee.com/Weli572872916/dev-tts)。
+它是应用内 Android SDK，优先系统中文语音，系统不可用时在 ARM64 设备上尝试内置语音；
+没有公开音色或语速设置接口，不保证固定女声或所选系统音色离线。界面中的 **备用语速** 只用于原有声音。
+SDK 未包含、初始化或请求失败、开始播放前等待超过 15 秒时，尝试原有声音；
+只重试尚未开始且未过期的请求，不重复已经开始的语句。
+
+主页点 **语音播报：关闭**，先点 **试听声音**。仍可手动选择三种内置离线女声
+（Kokoro zf_001 / 002 / 003）或系统离线中文，并设置舒缓/自然/轻快三档备用语速。
+已有原音色、语速与开关保留；新语音优先开关另行保存，原音色用作自动备用。
+已交付 0.3.1 APK 仍默认内置女声 01、自然语速 0.95 倍。**立即播报骑行数据** 读取当前真实状态。
 开启 **定时语音播报** 后选择
 间隔和项目，设置立即保存在本机。默认关闭；立即试听不会自动开启定时播报。
 
-内置 Kokoro v1.1 中文模型和 sherpa-onnx 2.0.2，安装后无需联网下载女声，也无需麦克风权限。
+原有内置女声使用 Kokoro v1.1 中文模型和 sherpa-onnx 2.0.2，安装后无需联网下载女声，也无需麦克风权限。
 女声在后台线程本机合成；模型不可用时明确提示并尝试已有系统离线中文。
 可手动切回系统声音，并打开 **系统语音设置** 检查。应用不更改全局引擎或系统音量。
 内置模型使安装包变大；Android 8 的声明兼容性仍需在 C5 上实测。
 0.3.0 默认使用精简播报，试听缩短为“放松肩膀，享受骑行。”。
-按音色、语速和准确短句保存最多 32 MB 本机音频缓存，重复短句可复用；目标提醒会预热固定短句。
+原有内置女声按音色、语速和准确短句保存最多 32 MB 本机音频缓存，重复短句可复用；目标提醒会预热固定短句。
 首次新句仍需合成；缓存命中也需要准备引擎，实际等待尚未在本轮实机测量。
 0.2.1/0.2.2 红米历史基线是旧版约 7 秒试听合成需 30–34 秒，不能与新版短文案直接作同文性能对比。
-骑行播报读取触发时快照；定时播报合成超过 10 秒、目标语音超过 5 秒即跳过，避免播出过时提醒。
+骑行播报读取触发时快照；定时播报等待开始超过 10 秒、目标语音超过 5 秒即跳过，避免播出过时提醒。
 手动试听和立即播报可等待；忙时不积压新定时触发。也可手动选择已有系统离线中文。
 应用内视频在播报时降为原播放器音量的 22%，结束/停止/关闭后恢复。外部播放器
 通过短暂音频焦点协调，可能降低音量或自行暂停，需按具体视频应用测试。
@@ -159,14 +169,29 @@ git lfs fsck
 
 输出为 `app/build/outputs/apk/debug/app-debug.apk`。这是测试签名版本。
 
+要包含推荐语音，使用本机已取得的 `speech-broadcast-1.0.0.aar`，把以下示例路径替换为自己的路径：
+
+```powershell
+.\gradlew.bat "-PdevTtsAar=D:/local-sdk/speech-broadcast-1.0.0.aar" :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+也可将其放在 `app/libs/speech-broadcast-1.0.0.aar`，该文件已被 Git 忽略。明确指定不存在的路径会报错；
+不提供 SDK 且默认位置不存在时，构建仍可用，推荐声音自动改用原有声音。
+含 SDK 的构建会加入 Kotlin stdlib 2.0.21 和 coroutines-android 1.6.4；没有独立 TTS 应用或 HTTP 服务配置。
+目前 SDK 的 `libbd_ettf.so` 仍有 16 KB 内存页对齐警告，见[验证记录](docs/verification.md)。
+本轮仅验证源码编译、测试及检查，未执行上述 APK 打包命令。
+
 如果用命令行并需要 HTTP 代理，可给 Gradle 添加自己代理的 `-Dhttps.proxyHost`、`-Dhttps.proxyPort`、`-Dhttp.proxyHost`、`-Dhttp.proxyPort` 参数，无需改系统代理。
 
 ## 验证
 
-25 项 JUnit 测试涵盖原有协议、记录、语音规则和 JNI 回调，以及开骑意图、目标时序、
-曲线断点与周统计、语音缓存、备份往返/重复/冲突/损坏校验。147 条先前真实单车帧回放
+35 项 JUnit 测试涵盖原有 25 项协议、记录、语音规则和 JNI 回调、开骑意图、目标时序、
+曲线断点与周统计、语音缓存、备份校验，以及 10 项新 SDK API 绑定、取消、旧回调失效和释放测试。
+含 AAR 的编译、重复类检查、原生库合并、单测及 Lint 通过；不含 AAR 的编译与单测也通过。
+147 条先前真实单车帧回放
 最高为 32 rpm；心率与 FIT 边界数据为合成样例，均不能代替本应用动态踩踏实测。
-Lint 为 0 errors / 15 warnings，具体范围见验证记录。
+当前含 AAR 时 Lint 为 0 errors / 18 warnings，新增上游原生库 16 KB 对齐警告。
+已交付 0.3.1 基线为 25 项测试和 15 项 Lint 警告，具体范围见验证记录。
 
 还可用独立 Python 解析器检查 FIT：
 
@@ -182,7 +207,7 @@ python tools/verify_fit.py app/build/test-evidence/paused-heart.fit app/build/te
 - `BleController`：扫描、连接、GATT 队列及断线重连。
 - `RideService`：后台连接、采样、状态和通知。
 - `RideOverlay` / `MainActivity` / `VideoActivity`：悬浮条、骑行页面和本地视频。
-- `RideAnnouncer` / `NaturalVoice` / `core/SpeechPlan`：内置女声、系统离线回退、音频焦点、播报文案和有效时长调度。
+- `RideAnnouncer` / `DevTtsVoice` / `NaturalVoice` / `core/SpeechPlan`：dev-tts 适配、原有离线声音、音频焦点、播报文案和有效时长调度。
 - `HistoryActivity` / `RideChart` / `core/RideAnalysis`：本机曲线、统计及单条导出。
 - `RideSettings` / `core/QuickStart` / `core/RideTargets`：开骑、自定义悬浮条和目标提醒。
 - `core/VoiceCache` / `core/RideBackup`：有容量限制的音频缓存及带校验的本地备份。
@@ -192,5 +217,5 @@ python tools/verify_fit.py app/build/test-evidence/paused-heart.fit app/build/te
 
 C1 旧版协议参考 [qdomyos-zwift](https://github.com/cagnulein/qdomyos-zwift)，所用提交及适配点见 `THIRD_PARTY_NOTICES.md`。本应用独立编写，没有打包或修改 QZ APK。
 
-本仓库保存项目源码、离线依赖、文档和配图；APK 与构建缓存不纳入 Git。
+本仓库保存项目源码、原有离线依赖、文档和配图；可选 dev-tts AAR、APK 与构建缓存不纳入 Git。
 目前提供源码构建流程，不把尚未创建的 GitHub Release 当作可用下载入口。

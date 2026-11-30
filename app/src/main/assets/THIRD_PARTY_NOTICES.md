@@ -33,6 +33,19 @@ Full source is delivered alongside the debug APK.
 - License text and conservative upstream third-party notice snapshot are in licenses/.
 - See third_party/README.md for the provenance of each notice and reproducible inputs.
 
+## Optional dev-tts / SpeechBroadcastKit 1.0.0
+
+- Integration source: https://gitee.com/Weli572872916/dev-tts
+- Referenced commit: f7e0bb425b8693a0a6e5acca66923149f07126a7
+- Binary: locally supplied speech-broadcast-1.0.0.aar, selected with the devTtsAar Gradle property.
+- Only the C1 Ride adapter is tracked here. This optional AAR, its voice assets,
+  and its bundled native libraries are not redistributed in this repository.
+- The SDK uses system Chinese TTS first and an embedded ARM64 voice fallback.
+  Its public API does not expose voice/rate selection or an initialization-ready callback.
+- The Kokoro/sherpa licenses above do not describe this separate SDK. Keep the
+  provider's SDK and embedded-resource notices with builds that include it.
+- This build option also adds Kotlin stdlib 2.0.21 and kotlinx-coroutines-android 1.6.4.
+
 ## AndroidX
 
 AndroidX Activity and Core are Android Open Source Project libraries, licensed

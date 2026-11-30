@@ -1,7 +1,23 @@
 # Offline voice inputs
 
 The Java application is GPL-3.0. The following unmodified third-party inputs are
-redistributed with their upstream licenses. No cloud voice API is used.
+redistributed with their upstream licenses. C1 Ride does not call a cloud voice API.
+
+## Optional dev-tts input (unreleased source)
+
+The preferred-voice adapter targets SpeechBroadcastKit 1.0.0 from
+https://gitee.com/Weli572872916/dev-tts at commit
+`f7e0bb425b8693a0a6e5acca66923149f07126a7`.
+Its separately supplied `speech-broadcast-1.0.0.aar` is not in Git or Git LFS;
+provide it locally through `-PdevTtsAar` or the ignored `app/libs/` location.
+See the project README for both build paths. This SDK is an in-process Android
+library, with no separate TTS app or HTTP endpoint configured by C1 Ride.
+It prefers system Chinese TTS, so this option does not guarantee an offline
+system voice; the original offline choices below remain available as fallback.
+The SDK's own voice assets and native libraries are separate from the Kokoro
+inputs below. Their provider's notices remain applicable.
+
+## Bundled offline inputs
 
 | Input | Pinned source | SHA-256 |
 | --- | --- | --- |

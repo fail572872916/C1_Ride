@@ -280,7 +280,7 @@ public final class MainActivity extends ComponentActivity implements RideService
         if (service==null) { toast("正在准备语音，请稍候重试"); return; }
         ScrollView scroll=new ScrollView(this); LinearLayout panel=column();
         panel.setPadding(dp(24),dp(8),dp(24),dp(8)); scroll.addView(panel);
-        voiceSound=button("声音：柔和女声 01 · 离线",false,this::chooseVoice);
+        voiceSound=button("声音：推荐中文语音",false,this::chooseVoice);
         panel.addView(voiceSound,new LinearLayout.LayoutParams(-1,-2)); space(panel,8);
         voiceSpeed=button("语速：自然",false,this::chooseVoiceSpeed);
         panel.addView(voiceSpeed,new LinearLayout.LayoutParams(-1,-2)); space(panel,8);
@@ -289,10 +289,10 @@ public final class MainActivity extends ComponentActivity implements RideService
         addPair(previewActions,button("试听声音",true,() -> { if (service!=null) service.previewVoice(); }),
             button("停止播报",false,() -> { if (service!=null) service.stopVoice(); })); panel.addView(previewActions);
         space(panel,8); voiceDetail=text("正在准备中文语音…",13,TEAL); panel.addView(voiceDetail);
-        panel.addView(text("内置三种中文女声，可离线试听；声音和语速自动记住。",12,MUTED)); space(panel,12);
+        panel.addView(text("优先使用推荐语音，不可用时自动尝试原有离线声音。推荐语音使用默认音色和语速，声音选择会自动记住。",12,MUTED)); space(panel,12);
         voiceConcise=voiceField(panel,"精简播报，缩短等待"); voiceConcise.setChecked(current.voiceConcise);
         voiceConcise.setOnCheckedChangeListener((v,checked) -> { if (service!=null) service.configureConcise(checked); });
-        panel.addView(text("重复短句会保存在本机缓存；首次新句仍需合成。试听改为短句。",12,MUTED));
+        panel.addView(text("原有三种离线女声支持本机短句缓存；首次新句仍需合成。",12,MUTED));
         voiceSwitch=new Switch(this); voiceSwitch.setText("定时语音播报"); voiceSwitch.setTextSize(16);
         voiceSwitch.setTextColor(INK); voiceSwitch.setMinHeight(dp(56)); panel.addView(voiceSwitch);
         TextView hint=text("开启后播报开始、暂停、继续和保存；骑行中按间隔播报。",13,MUTED);
@@ -312,7 +312,7 @@ public final class MainActivity extends ComponentActivity implements RideService
         voiceLast=text("",12,MUTED); voiceLast.setPadding(0,dp(8),0,0); panel.addView(voiceLast);
         space(panel,12); panel.addView(button("系统语音设置",false,this::openVoiceSettings),
             new LinearLayout.LayoutParams(-1,-2));
-        space(panel,8); panel.addView(text("内置女声和系统离线中文均可离线使用。播报时暂时降低视频音量，结束后恢复；外部视频应用可能自行暂停。",12,MUTED));
+        space(panel,8); panel.addView(text("需要确保离线时，可选择原有离线女声或系统离线中文。播报时暂时降低视频音量，结束后恢复；外部视频应用可能自行暂停。",12,MUTED));
         voiceDialog=new AlertDialog.Builder(this).setTitle("语音播报").setView(scroll)
             .setNegativeButton("关闭",null).create();
         initializeVoiceControls(current); updateVoiceDialog(current);
@@ -358,8 +358,8 @@ public final class MainActivity extends ComponentActivity implements RideService
     }
     private void updateVoiceDialog(RideService.Snapshot s) {
         if (voiceSwitch==null) return;
-        voiceSound.setText("声音："+(s.voiceName==null ? RideAnnouncer.VOICE_NAMES[0] : s.voiceName));
-        voiceSpeed.setText("语速："+voiceSpeedName(s.voiceSpeed));
+        voiceSound.setText("声音："+(s.voiceName==null ? RideAnnouncer.VOICE_NAMES[RideAnnouncer.DEV_TTS] : s.voiceName));
+        voiceSpeed.setText((s.voiceChoice==RideAnnouncer.DEV_TTS ? "备用语速：" : "语速：")+voiceSpeedName(s.voiceSpeed));
         voiceDetail.setText(s.voiceStatus==null ? "正在准备中文语音…" : s.voiceStatus);
         voiceLast.setText(s.lastSpeech==null || s.lastSpeech.isEmpty() ? "" : "最近播报："+s.lastSpeech);
         voiceLast.setVisibility(voiceLast.length()==0 ? View.GONE : View.VISIBLE);
@@ -376,7 +376,7 @@ public final class MainActivity extends ComponentActivity implements RideService
     private void chooseVoiceSpeed() {
         if (service==null) return;
         int speed=service.snapshot().voiceSpeed;
-        new AlertDialog.Builder(this).setTitle("选择语速")
+        new AlertDialog.Builder(this).setTitle(service.snapshot().voiceChoice==RideAnnouncer.DEV_TTS ? "选择备用声音的语速" : "选择语速")
             .setSingleChoiceItems(new String[]{"舒缓","自然","轻快"},speed==85 ? 0 : speed==105 ? 2 : 1,(dialog,which) -> {
                 if (service!=null) service.configureSound(service.snapshot().voiceChoice,new int[]{85,95,105}[which]);
                 dialog.dismiss();
@@ -510,7 +510,7 @@ public final class MainActivity extends ComponentActivity implements RideService
             .setMessage("为 Keep C1 Lite 制作的独立开源应用。\n\n"
                 +"一键开骑（首次选择单车）→ 显示悬浮条 → 打开视频 → 结束并保存。\n\n"
                 +"骑行设置可自选悬浮指标、锁定位置、设定时长与快慢节奏；骑行记录可查看曲线、周统计、批量备份与恢复。\n\n"
-                +"语音播报默认关闭；内置三种离线中文女声，支持试听、语速和播报内容设置，也可选系统离线中文。\n\n"
+                +"语音播报默认关闭；优先使用推荐中文语音，也可选原有三种离线女声或系统离线中文。推荐语音使用默认语速，原有声音可调速。\n\n"
                 +"记录只保存在本机，不需要账号。功率为单车上报值，未做仪器校准。首版不估算速度和距离。\n\n"
                 +"心率接口接收标准蓝牙心率。GTR 4 是否能广播，需充电后实测。\n\n"
                 +"C1 Lite 协议参考 GPLv3 项目 qdomyos-zwift，本项目同样采用 GPLv3。")

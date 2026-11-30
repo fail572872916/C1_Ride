@@ -11,6 +11,7 @@ __pycache__/
 *.aab
 *.apks
 *.hprof
+app/libs/speech-broadcast-*.aar
 *.log
 c1ride-log*.txt
 *.wav

@@ -25,6 +25,17 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
     private RideService service;
     private boolean bound,loaded,busy,detail;
     private LinearLayout body;
+    private LinearLayout detailActions;
+    private RideShell shell;
+    private int listScroll,detailScroll,selectedMetric,selectedSample;
+    private String focusRecord;
+    private List<File> allFiles=new ArrayList<>();
+    private List<RidePoint> samples=new ArrayList<>();
+    private FrameLayout chartFrame;
+    private RideChart chart;
+    private SeekBar sampleSeek;
+    private TextView sampleReadout;
+    private Button[] metricButtons;
     private TextView state;
     private File exportSource;
     private Uri importSource;
@@ -73,6 +84,8 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
         super.onCreate(saved); WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
         if (saved!=null) {
             selectedName=saved.getString("selected");
+            listScroll=saved.getInt("listScroll"); detailScroll=saved.getInt("detailScroll");
+            selectedMetric=saved.getInt("metric"); selectedSample=saved.getInt("sample"); focusRecord=saved.getString("focusRecord");
             String incoming=saved.getString("import");
             if (incoming!=null) importSource=Uri.parse(incoming);
             String source=saved.getString("export");
@@ -85,6 +98,7 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
                 } catch (IOException ignored) {}
             }
         }
+        if (saved==null) selectedName=getIntent().getStringExtra("record");
         page("骑行记录");
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { if (detail && !busy) loadHistory(); else if (!busy) finish(); }
@@ -92,6 +106,9 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
     }
     @Override public void onSaveInstanceState(Bundle out) {
         if (selectedName!=null) out.putString("selected",selectedName);
+        out.putInt("listScroll",detail ? listScroll : shell.scroll.getScrollY());
+        out.putInt("detailScroll",detail ? shell.scroll.getScrollY() : 0);
+        out.putInt("metric",selectedMetric); out.putInt("sample",selectedSample); out.putString("focusRecord",focusRecord);
         if (exportSource!=null) out.putString("export",exportSource.getAbsolutePath());
         if (importSource!=null) out.putString("import",importSource.toString());
         super.onSaveInstanceState(out);
@@ -111,68 +128,96 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
     private void toast(String words) { Toast.makeText(this,words,Toast.LENGTH_LONG).show(); }
     private void setBusy(boolean value,String message) { busy=value; if (state!=null) state.setText(message); }
     private void page(String title) {
-        ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); scroll.setBackgroundColor(PAPER);
-        ViewCompat.setOnApplyWindowInsetsListener(scroll,(view,insets) -> {
-            androidx.core.graphics.Insets bars=insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(bars.left,bars.top,bars.right,bars.bottom); return insets;
-        });
-        FrameLayout center=new FrameLayout(this); scroll.addView(center);
-        body=column(this); body.setPadding(dp(this,20),dp(this,16),dp(this,20),dp(this,24));
-        center.addView(body,new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(this,880)),
-            -2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        body.addView(button(this,detail ? "返回全部记录" : "返回骑行",false,() -> {
-            if (busy) return; if (detail) loadHistory(); else finish();
-        })); space(body,16);
-        body.addView(text(this,title,24,INK));
-        state=text(this,"正在读取…",13,MUTED); body.addView(state); space(body,16); setContentView(scroll);
+        shell=new RideShell(this,2,title,detail ? "每一次踩踏，都有迹可循" : "只保存在这台设备",this::navigate);
+        body=shell.body;
+        if (detail) {
+            detailActions=new LinearLayout(this); detailActions.setGravity(Gravity.CENTER_VERTICAL);
+            Button back=button(this,"‹  返回记录",false,() -> { if (!busy) loadHistory(); });
+            back.setBackground(interactive(this,PAPER,10,true));
+            detailActions.addView(back,new LinearLayout.LayoutParams(-2,-2));
+            detailActions.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+            body.addView(detailActions); space(body,12);
+        }
+        state=text(this,"正在读取…",13,MUTED); body.addView(state); space(body,16);
+    }
+    private void navigate(int page) {
+        if (busy) return;
+        if (page==2) { if (detail) loadHistory(); return; }
+        startActivity(new Intent(this,MainActivity.class).putExtra("page",page)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish();
     }
     private void loadHistory() {
         if (!alive()) return; detail=false; selectedName=null; page("骑行记录"); setBusy(true,"正在读取本机记录…");
         File active=service==null ? null : service.activeFile();
         io.execute(() -> {
-            List<File> files=records(); List<File> readable=new ArrayList<>(); List<RideAnalysis> analyses=new ArrayList<>(); int skipped=0;
+            List<File> files=records(); List<File> readable=new ArrayList<>(); List<RideAnalysis> analyses=new ArrayList<>();
+            List<RideSparkline.Data> traces=new ArrayList<>(); int skipped=0;
             for (File file:files) {
                 if (file.equals(active)) continue;
-                try { analyses.add(new RideAnalysis(RideJournal.read(file),false)); readable.add(file); }
-                catch (IOException | IllegalArgumentException error) { skipped++; }
+                try {
+                    List<RidePoint> points=RideJournal.read(file); RideAnalysis ride=new RideAnalysis(points,false);
+                    traces.add(new RideSparkline.Data(points,ride)); analyses.add(ride); readable.add(file);
+                } catch (IOException | IllegalArgumentException error) { skipped++; }
             }
             int unreadable=skipped;
             RideLog.event("C1History","history_loaded records="+readable.size()+" unreadable="+unreadable+" activeExcluded="+(active!=null));
-            main.post(() -> { if (alive()) showHistory(readable,analyses,unreadable,active!=null); });
+            main.post(() -> { if (alive()) showHistory(readable,analyses,traces,unreadable,active!=null); });
         });
     }
-    private void showHistory(List<File> files,List<RideAnalysis> analyses,int unreadable,boolean active) {
+    private void showHistory(List<File> files,List<RideAnalysis> analyses,List<RideSparkline.Data> traces,int unreadable,boolean active) {
+        allFiles=new ArrayList<>(files);
         setBusy(false,(active ? "本次骑行尚未保存，暂不纳入统计。\n" : "")+"本机 "+files.size()+" 条记录"
             +(unreadable>0 ? "；"+unreadable+" 条读取失败，原文件保留" : ""));
-        body.addView(text(this,"最近 8 周",18,INK)); space(body,8);
         List<RideAnalysis.Week> weeks=RideAnalysis.weeks(analyses,System.currentTimeMillis(),TimeZone.getDefault(),8);
-        long maximum=1; for (RideAnalysis.Week w:weeks) maximum=Math.max(maximum,w.elapsedMs);
-        for (RideAnalysis.Week week:weeks) {
-            TextView label=text(this,date(week.start,"MM.dd")+" 周起  ·  "+RideService.duration(week.elapsedMs)+"  ·  "+week.count+" 次",14,INK);
-            body.addView(label);
-            ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(1000); bar.setProgress((int)(week.elapsedMs*1000/maximum));
-            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(TEAL));
-            bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            body.addView(bar,new LinearLayout.LayoutParams(-1,dp(this,12))); space(body,8);
+        long total=0; for (RideAnalysis ride:analyses) total+=ride.elapsedMs;
+        LinearLayout overview=card(this); overview.addView(heading(this,"最近 8 周",18)); space(overview,8);
+        overview.addView(text(this,"全部有效用时  "+RideService.duration(total)+"  ·  "+files.size()+" 次",14,SILVER));
+        overview.addView(new WeekChart(this,weeks),new LinearLayout.LayoutParams(-1,-2));
+        overview.addView(text(this,"按本地周一分组，整次记录归入开始周；只累计有效用时，包含中断记录已写入的时长。",12,MUTED));
+        body.addView(overview); space(body,24); body.addView(heading(this,"全部骑行",18)); space(body,12);
+        if (files.isEmpty()) {
+            LinearLayout empty=card(this); empty.addView(heading(this,"你的第一条记录，等你出发",18)); space(empty,10);
+            empty.addView(text(this,"一键开骑，结束并保存后，可在这里查看真实曲线。",14,MUTED)); space(empty,14);
+            empty.addView(button(this,"返回骑行座舱",true,() -> navigate(0))); body.addView(empty);
         }
-        body.addView(text(this,"按本地周一分组，整次记录归入开始日期所在周；只统计有效骑行用时，包含中断记录已写入的时长。",12,MUTED));
-        space(body,20); body.addView(text(this,"全部骑行",18,INK)); space(body,8);
-        if (files.isEmpty()) body.addView(text(this,"结束并保存后，可在这里查看曲线。",14,MUTED));
+        View focused=null;
         for (int i=0;i<files.size();i++) {
             File file=files.get(i); RideAnalysis ride=analyses.get(i);
-            String label=date(ride.startedMs,"MM月dd日 HH:mm")+"  ·  "+RideService.duration(ride.elapsedMs)
-                +(ride.interrupted ? "\n中断记录" : "");
-            body.addView(button(this,label,false,() -> { if (!busy) openRide(file); }),new LinearLayout.LayoutParams(-1,-2)); space(body,8);
+            LinearLayout row=card(this); row.setBackground(interactive(this,WHITE,14,true));
+            boolean compact=shell.wide && getResources().getConfiguration().fontScale<1.6f;
+            if (compact) row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout words=column(this);
+            LinearLayout top=new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(heading(this,date(ride.startedMs,"MM月dd日  HH:mm"),16),new LinearLayout.LayoutParams(0,-2,1));
+            words.addView(top);
+            TextView duration=heading(this,RideService.duration(ride.elapsedMs),28); words.addView(duration);
+            words.addView(text(this,"有效用时  ·  "+(ride.interrupted ? "中断记录" : "本机记录"),12,ride.interrupted ? AMBER : MUTED));
+            row.addView(words,new LinearLayout.LayoutParams(compact ? 0 : -1,-2,compact ? 1 : 0));
+            if (!compact) space(row,10);
+            row.addView(new RideSparkline(this,traces.get(i)),new LinearLayout.LayoutParams(compact ? dp(this,180) : -1,dp(this,34)));
+            LinearLayout averages=column(this); averages.setPadding(compact ? dp(this,28) : 0,dp(this,8),dp(this,16),0);
+            averages.addView(text(this,"平均踏频 "+mean(ride.cadenceMean)+" rpm",13,TEAL));
+            averages.addView(text(this,"单车功率 "+mean(ride.powerMean)+" W",12,MUTED));
+            row.addView(averages,new LinearLayout.LayoutParams(compact ? dp(this,215) : -1,-2));
+            if (compact) { TextView arrow=text(this,"›",24,MUTED); arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); row.addView(arrow); }
+            row.setFocusable(true); row.setOnClickListener(v -> {
+                if (!busy) { listScroll=shell.scroll.getScrollY(); focusRecord=file.getName(); selectedSample=0; detailScroll=0; openRide(file); }
+            });
+            body.addView(row,new LinearLayout.LayoutParams(-1,-2)); space(body,10);
+            if (file.getName().equals(focusRecord)) focused=row;
         }
-        space(body,16);
-        body.addView(button(this,"备份全部记录",true,this::backup),new LinearLayout.LayoutParams(-1,-2)); space(body,8);
-        body.addView(button(this,"从备份恢复",false,() -> {
-            if (!canArchive()) return; openBackup.launch(new String[]{"application/zip","application/octet-stream"});
-        }),new LinearLayout.LayoutParams(-1,-2)); space(body,8);
-        body.addView(text(this,"备份保留全部原始 CSV；恢复后按需生成 FIT。已有相同内容会跳过，同名的不同记录另存。声音、设备和设置不在备份内。",12,MUTED));
+        space(body,12); LinearLayout archive=card(this); archive.addView(heading(this,"给记录留一份备份",18)); space(archive,12);
+        LinearLayout actions=actions(this);
+        pair(actions,button(this,"备份全部记录",true,this::backup),button(this,"从备份恢复",false,() -> {
+            if (canArchive()) openBackup.launch(new String[]{"application/zip","application/octet-stream"});
+        })); archive.addView(actions); space(archive,12);
+        archive.addView(text(this,"备份仅含原始 CSV 与校验清单。恢复时重复跳过、同名不同内容另存，保留已有记录；不包含声音、设备和设置。",12,MUTED));
+        body.addView(archive);
+        View focus=focused; shell.scroll.post(() -> { if (focus!=null) focus.requestFocus(); shell.scroll.scrollTo(0,listScroll); });
         inspectPendingBackup();
     }
+
     private List<File> records() {
         File[] list=RideService.ridesDirectory(this).listFiles((d,n) -> n.endsWith(".csv"));
         List<File> files=new ArrayList<>(); if (list!=null) Collections.addAll(files,list);
@@ -196,18 +241,117 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
         });
     }
     private void showRide(File csv,RideAnalysis ride) {
-        setBusy(false,date(ride.startedMs,"yyyy年MM月dd日 HH:mm")+(ride.interrupted ? " · 中断记录" : ""));
-        body.addView(text(this,RideService.duration(ride.elapsedMs),36,INK)); body.addView(text(this,"有效骑行用时（暂停不计入）",13,MUTED)); space(body,20);
-        String[] labels={"踏频","单车功率","心率"},units={"rpm","W","bpm"};
-        double[] means={ride.cadenceMean,ride.powerMean,ride.heartMean};
-        for (int i=0;i<3;i++) {
-            body.addView(text(this,labels[i]+"  ·  平均 "+(Double.isNaN(means[i]) ? "—" : String.format(Locale.CHINA,"%.1f",means[i]))+" "+units[i],16,INK)); space(body,8);
-            body.addView(new RideChart(this,ride,i,labels[i]),new LinearLayout.LayoutParams(-1,-2)); space(body,16);
+        setBusy(false,date(ride.startedMs,"yyyy年MM月dd日  HH:mm")+(ride.interrupted ? " · 中断记录" : " · 已保存"));
+        if (allFiles.isEmpty()) { allFiles=records(); File active=service==null ? null : service.activeFile(); if (active!=null) allFiles.remove(active); }
+        int position=allFiles.indexOf(csv);
+        ImageButton previous=recordArrow(RideIcon.BACK,"较新记录",() -> openSibling(position-1));
+        ImageButton next=recordArrow(RideIcon.NEXT,"较早记录",() -> openSibling(position+1));
+        previous.setEnabled(position>0); next.setEnabled(position>=0 && position+1<allFiles.size());
+        previous.setAlpha(previous.isEnabled() ? 1 : .35f); next.setAlpha(next.isEnabled() ? 1 : .35f);
+        detailActions.addView(previous,new LinearLayout.LayoutParams(dp(this,48),dp(this,48)));
+        LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(dp(this,48),dp(this,48)); np.setMarginStart(dp(this,8)); detailActions.addView(next,np);
+        boolean split=shell.wide && getResources().getConfiguration().fontScale<1.6f;
+        boolean large=getResources().getConfiguration().fontScale>=1.6f;
+        LinearLayout summary=new LinearLayout(this); if (!split) summary.setOrientation(LinearLayout.VERTICAL);
+        summary.setPadding(0,dp(this,8),0,dp(this,18));
+        LinearLayout duration=column(this); duration.setPadding(0,0,dp(this,20),dp(this,12)); duration.addView(text(this,"有效骑行用时",12,MUTED));
+        TextView elapsed=heading(this,RideService.duration(ride.elapsedMs),36); elapsed.setTextDirection(View.TEXT_DIRECTION_LTR); duration.addView(elapsed);
+        duration.addView(text(this,"暂停不计入 · 停踩继续计时",12,MUTED));
+        summary.addView(duration,new LinearLayout.LayoutParams(split ? 0 : -1,-2,split ? 1.2f : 0));
+        LinearLayout metrics=new LinearLayout(this);
+        boolean vertical=large;
+        if (vertical) metrics.setOrientation(LinearLayout.VERTICAL);
+        String[] labels={"踏频","单车功率","心率"},units={"rpm","W","bpm"}; double[] means={ride.cadenceMean,ride.powerMean,ride.heartMean};
+        for (int metric=0;metric<3;metric++) {
+            LinearLayout box=column(this); box.setPadding(split ? dp(this,16) : 0,dp(this,6),dp(this,12),dp(this,12));
+            box.addView(text(this,"平均"+labels[metric],12,metricColor(metric)));
+            box.addView(heading(this,mean(means[metric]),28));
+            box.addView(text(this,units[metric]+" · 峰值 "+number(ride.maximum(metric)),12,MUTED));
+            metrics.addView(box,new LinearLayout.LayoutParams(vertical ? -1 : 0,-2,vertical ? 0 : 1));
         }
-        body.addView(text(this,"横轴为有效骑行时间；缺失、超过 5 秒的采样间隔和暂停处断线。均值为有效采样的算术平均，包含真实零值，排除缺失。功率为单车上报值。",12,MUTED)); space(body,16);
-        body.addView(button(this,"导出 FIT",true,() -> export(csv,true)),new LinearLayout.LayoutParams(-1,-2)); space(body,8);
-        body.addView(button(this,"导出 CSV",false,() -> export(csv,false)),new LinearLayout.LayoutParams(-1,-2));
+        summary.addView(metrics,new LinearLayout.LayoutParams(split ? 0 : -1,-2,split ? 3 : 0)); body.addView(summary); line(body); space(body,24);
+        LinearLayout columns=new LinearLayout(this); if (!split) columns.setOrientation(LinearLayout.VERTICAL); body.addView(columns);
+        LinearLayout chartPanel=column(this); chartPanel.addView(heading(this,"这一程的节奏",18)); space(chartPanel,12);
+        LinearLayout tabs=actions(this);
+        // Large text uses one whole target per row rather than shrinking the labels.
+        if (getResources().getConfiguration().fontScale>=1.6f) tabs.setOrientation(LinearLayout.VERTICAL);
+        metricButtons=new Button[3];
+        for (int i=0;i<3;i++) {
+            final int metric=i; Button tab=button(this,labels[i],false,() -> selectMetric(ride,metric)); metricButtons[i]=tab;
+            LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(tabs.getOrientation()==LinearLayout.VERTICAL ? -1 : 0,-2,tabs.getOrientation()==LinearLayout.VERTICAL ? 0 : 1);
+            if (i>0) { if (tabs.getOrientation()==LinearLayout.VERTICAL) tp.topMargin=dp(this,6); else tp.setMarginStart(dp(this,6)); } tabs.addView(tab,tp);
+        }
+        chartPanel.addView(tabs); space(chartPanel,10); chartFrame=new FrameLayout(this); chartPanel.addView(chartFrame,new LinearLayout.LayoutParams(-1,-2));
+        samples=new ArrayList<>(); for (RidePoint point:ride.points) if (point.isSample()) samples.add(point);
+        sampleReadout=text(this,"",14,TEAL); sampleReadout.setPadding(0,dp(this,12),0,dp(this,6)); chartPanel.addView(sampleReadout);
+        sampleSeek=new SeekBar(this); sampleSeek.setMax(Math.max(0,samples.size()-1)); sampleSeek.setMinimumHeight(dp(this,48));
+        sampleSeek.setContentDescription("查看单个真实采样，滑动选择样本"); sampleSeek.setEnabled(!samples.isEmpty());
+        sampleSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s,int p,boolean user) { selectedSample=p; updateSample(); }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        }); chartPanel.addView(sampleSeek,new LinearLayout.LayoutParams(-1,dp(this,48))); selectedSample=Math.max(0,Math.min(selectedSample,samples.size()-1)); sampleSeek.setProgress(selectedSample);
+        chartPanel.addView(text(this,"横轴为有效用时。点按曲线或滑动查看样本；缺失、暂停及超过 5 秒的间隔会断开。",12,MUTED));
+        columns.addView(chartPanel,new LinearLayout.LayoutParams(split ? 0 : -1,-2,split ? 1 : 0)); selectMetric(ride,selectedMetric);
+        LinearLayout side=column(this); LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(split ? dp(this,250) : -1,-2);
+        if (split) sp.setMarginStart(dp(this,26)); else sp.topMargin=dp(this,24); columns.addView(side,sp);
+        LinearLayout completeness=card(this); completeness.addView(heading(this,"数据完整性",18)); space(completeness,10);
+        completeness.addView(text(this,"有效样本 / 总样本",12,MUTED)); space(completeness,12);
+        for (int i=0;i<3;i++) {
+            int valid=ride.validCount(i);
+            completeness.addView(text(this,labels[i]+"   "+valid+" / "+ride.sampleCount,14,metricColor(i)));
+            ProgressBar coverage=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal); coverage.setMax(Math.max(1,ride.sampleCount)); coverage.setProgress(valid);
+            coverage.setProgressTintList(android.content.res.ColorStateList.valueOf(metricColor(i))); coverage.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
+            coverage.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(this,4)); cp.topMargin=dp(this,10); cp.bottomMargin=dp(this,8); completeness.addView(coverage,cp);
+            completeness.addView(text(this,valid==0 ? "没有有效样本" : "缺失 "+(ride.sampleCount-valid)+" 个样本",12,MUTED)); space(completeness,16);
+        }
+        line(completeness);
+        space(completeness,12);
+        completeness.addView(text(this,"平均值为有效样本的算术平均，包含真实 0、排除缺失；不是时长加权平均。有效 / 总样本数不代表整程时长覆盖率。功率为单车上报值，未作仪器校准。",12,MUTED));
+        if (ride.interrupted) { space(completeness,10); completeness.addView(text(this,"这是一条中断记录，仅呈现已写入的样本与时长；可重新导出 FIT。",13,AMBER)); }
+        side.addView(completeness); space(side,16);
+        LinearLayout exports=actions(this); pair(exports,button(this,"导出 FIT",true,() -> export(csv,true)),button(this,"导出 CSV",false,() -> export(csv,false))); side.addView(exports);
+        if (detailScroll>0) { int y=detailScroll; detailScroll=0; shell.scroll.post(() -> shell.scroll.scrollTo(0,y)); }
     }
+    private ImageButton recordArrow(int icon,String label,Runnable action) {
+        ImageButton button=new ImageButton(this); button.setImageDrawable(new RideIcon(this,icon,TEAL));
+        button.setPadding(dp(this,13),dp(this,13),dp(this,13),dp(this,13)); button.setContentDescription(label); button.setTooltipText(label);
+        button.setBackground(outlined(this,PAPER,8)); button.setOnClickListener(v -> action.run()); return button;
+    }
+    private void openSibling(int position) {
+        if (busy || position<0 || position>=allFiles.size()) return;
+        selectedSample=0; detailScroll=0; openRide(allFiles.get(position));
+    }
+    private void selectMetric(RideAnalysis ride,int metric) {
+        selectedMetric=Math.max(0,Math.min(2,metric)); chartFrame.removeAllViews();
+        chart=new RideChart(this,ride,selectedMetric,new String[]{"踏频","单车功率","心率"}[selectedMetric]);
+        chart.setSampleListener(index -> { sampleSeek.setProgress(index); selectedSample=index; updateSample(); });
+        chartFrame.addView(chart,new FrameLayout.LayoutParams(-1,-2));
+        for (int i=0;i<3;i++) {
+            metricButtons[i].setSelected(i==selectedMetric); metricButtons[i].setTextColor(i==selectedMetric ? metricColor(i) : MUTED);
+            android.graphics.drawable.LayerDrawable background=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                interactive(this,i==selectedMetric ? WHITE : PAPER,0,true),surface(this,i==selectedMetric ? metricColor(i) : LINE,0)});
+            background.setLayerHeight(1,dp(this,i==selectedMetric ? 2 : 1)); background.setLayerGravity(1,Gravity.BOTTOM);
+            metricButtons[i].setBackground(background);
+            metricButtons[i].setContentDescription(new String[]{"踏频","单车功率","心率"}[i]+(i==selectedMetric ? "，当前曲线" : ""));
+        }
+        sampleReadout.setTextColor(metricColor(selectedMetric));
+        sampleSeek.setProgressTintList(android.content.res.ColorStateList.valueOf(metricColor(selectedMetric)));
+        sampleSeek.setThumbTintList(android.content.res.ColorStateList.valueOf(metricColor(selectedMetric))); updateSample();
+    }
+    private void updateSample() {
+        if (chart==null || sampleReadout==null) return;
+        if (samples.isEmpty()) { sampleReadout.setText("没有采样数据"); chart.select(null); return; }
+        selectedSample=Math.max(0,Math.min(selectedSample,samples.size()-1)); RidePoint point=samples.get(selectedSample);
+        String[] labels={"踏频","单车功率","心率"},units={"rpm","W","bpm"};
+        sampleReadout.setText(getString(R.string.history_sample,selectedSample+1,samples.size(),RideService.duration(point.elapsedMs),
+            labels[selectedMetric],number(RideAnalysis.value(point,selectedMetric)),units[selectedMetric]));
+        chart.select(point);
+    }
+    private static String mean(double value) { return Double.isNaN(value) ? "—" : String.format(Locale.CHINA,"%.1f",value); }
+    private static String number(int value) { return value<0 ? "—" : Integer.toString(value); }
+
     private boolean canArchive() {
         if (busy) return false;
         if (service==null) { toast("正在准备，请稍候重试"); return false; }
@@ -308,5 +452,5 @@ public final class HistoryActivity extends ComponentActivity implements RideServ
     }
     private static String date(long time,String format) { return new SimpleDateFormat(format,Locale.CHINA).format(new Date(time)); }
     @Override public void changed(RideService.Snapshot s) {}
-    @Override public void devices(List<BleController.Candidate> d,boolean heart,boolean scanning) {}
+    @Override public void devices(List<BleController.Candidate> d,SensorScan scan) {}
 }

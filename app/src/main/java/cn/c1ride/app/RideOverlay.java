@@ -76,7 +76,7 @@ final class RideOverlay {
         int opacity=Math.max(75,Math.min(100,prefs.getInt("opacity",95)));
         root=new DragLayout(); root.setPadding(dp(4),0,0,0);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        root.setBackground(RideStyle.interactive(context,(Math.round(opacity*255f/100)<<24)|(INK&0xFFFFFF),24,true));
+        root.setBackground(RideStyle.interactive(context,(Math.round(opacity*255f/100)<<24)|(PAPER&0xFFFFFF),24,true));
         rpm=metric("rpm","999"); watts=metric("W","999"); heart=metric("bpm","199");
         heart.setVisibility(View.GONE);
         time=metric("","00:00:00"); time.setTextSize(14);
@@ -139,7 +139,7 @@ final class RideOverlay {
         }
     }
     private TextView metric(String unit,String reserve) {
-        TextView value=new TextView(context); value.setTextSize(18); value.setTextColor(WHITE);
+        TextView value=new TextView(context); value.setTextSize(18); value.setTextColor(INK);
         value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         value.setFontFeatureSettings("tnum"); value.setSingleLine(true); value.setGravity(Gravity.CENTER);
         value.setPadding(dp(8),dp(6),dp(8),dp(6)); value.setMinimumHeight(dp(48));
@@ -152,7 +152,7 @@ final class RideOverlay {
         if (unit.isEmpty()) return value;
         SpannableString text=new SpannableString(value+" "+unit); int start=value.length()+1;
         text.setSpan(new RelativeSizeSpan(2f/3f),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        text.setSpan(new ForegroundColorSpan(SOFT),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new ForegroundColorSpan(MUTED),start,text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return text;
     }
     private void setStatus(int icon) {

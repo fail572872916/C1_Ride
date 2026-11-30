@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">骑伴 C1</string>
-    <string name="voice_entry">语音播报：%1$s</string>
+    <string name="voice_entry">语音陪伴 · %1$s</string>
+    <string name="voice_sound">声音：%1$s</string>
+    <string name="voice_speed">语速：%1$s</string>
+    <string name="voice_backup_speed">备用语速：%1$s</string>
+    <string name="history_sample">样本 %1$d / %2$d  ·  %3$s\n%4$s  %5$s %6$s</string>
     <string name="overlay_opacity">背景不透明度：%1$d%%</string>
 </resources>

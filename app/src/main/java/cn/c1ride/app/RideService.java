@@ -13,7 +13,7 @@ import java.util.concurrent.*;
 public final class RideService extends Service implements BleController.Listener {
     interface Listener {
         void changed(Snapshot snapshot);
-        void devices(List<BleController.Candidate> devices, boolean heart, boolean scanning);
+        void devices(List<BleController.Candidate> devices, SensorScan scan);
     }
     public static final class Snapshot {
         public int cadence=-1, power=-1, resistance=-1, heart=-1;
@@ -43,7 +43,8 @@ public final class RideService extends Service implements BleController.Listener
     private int heart=-1;
     private String bikeStatus="未连接", heartStatus="未连接", message="连接单车后，点击开始骑行。";
     private List<BleController.Candidate> candidates = new ArrayList<>();
-    private boolean scanning, scanHeart, foreground, overlayRequested;
+    private SensorScan scanStatus=new SensorScan(false,false,false,0,0,null);
+    private boolean foreground, overlayRequested;
     private PowerManager.WakeLock wakeLock;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -113,7 +114,7 @@ public final class RideService extends Service implements BleController.Listener
         return START_NOT_STICKY;
     }
     void addListener(Listener l) {
-        listeners.add(l); overlay.hide(); l.changed(snapshot()); l.devices(new ArrayList<>(candidates),scanHeart,scanning);
+        listeners.add(l); overlay.hide(); l.changed(snapshot()); l.devices(new ArrayList<>(candidates),scanStatus);
     }
     void removeListener(Listener l) {
         listeners.remove(l);
@@ -123,6 +124,8 @@ public final class RideService extends Service implements BleController.Listener
         }
     }
     void scan(boolean heart) { bluetooth.scan(heart); }
+    void scan(boolean heart, boolean allDevices) { bluetooth.scan(heart,allDevices); }
+    void showAllHeartDevices(boolean all) { bluetooth.showAllHeartDevices(all); }
     void stopScan() { bluetooth.stopScan(); }
     File activeFile() { return ride==null ? null : ride.file; }
     void connect(BleController.Candidate candidate, boolean heart) {
@@ -213,9 +216,9 @@ public final class RideService extends Service implements BleController.Listener
         } else { overlayRequested=false; overlay.hide(); message="悬浮条已关闭。"; }
         publish();
     }
-    @Override public void devices(List<BleController.Candidate> devices, boolean heart, boolean scanning) {
-        candidates=devices; scanHeart=heart; this.scanning=scanning;
-        for (Listener l:new ArrayList<>(listeners)) l.devices(new ArrayList<>(devices),heart,scanning);
+    @Override public void devices(List<BleController.Candidate> devices, SensorScan scan) {
+        candidates=devices; scanStatus=scan;
+        for (Listener l:new ArrayList<>(listeners)) l.devices(new ArrayList<>(devices),scan);
     }
     @Override public void state(boolean hr, String status) {
         if (hr) {

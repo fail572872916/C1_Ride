@@ -6,16 +6,19 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 当前目录就是 Android Studio 和 Git 的项目根目录，包含 `app/`、`gradle/` 和
 `settings.gradle.kts`。在本目录构建、执行 Git 和维护说明；详细资料放在根目录的 `docs/`。
 本机交付 `deliverables/`、排查资料 `outputs/` 和工作目录 `work/` 已忽略，不加入 Git。
-用户已要求清理旧交付目录，目前仅保留 `deliverables/C1-Ride-0.3.2/`，历程见 `docs/history.md`。
+用户此前已要求清理早期交付目录；当前新增 `deliverables/C1-Ride-0.4.1/`，保留 `deliverables/C1-Ride-0.4.0/` 和 `deliverables/C1-Ride-0.3.2/` 原样，历程见 `docs/history.md`。
 本机默认 `app/libs/` 已备好用户提供的 dev-tts AAR；仍保持忽略，不公开上传。
 
 ## 项目目标与用户偏好
 
 - 为 Keep C1 Lite 提供独立应用，让用户边看视频边查看并记录真实骑行数据。
 - 支持 Android 8.0（API 26）及以上；目标设备包括华为 C5 平板，当前已实测设备是
-  Redmi Note 7 / Android 13。系统最低版本声明不代表 C5 已通过实测。
+  历史 Redmi Note 7 / Android 13；2026-12-01只读核实当前是Redmi Note 7 Pro / Android 14。系统最低版本声明不代表 C5 已通过实测。
 - Amazfit GTR 4 是可选心率来源；没有手表时，单车、视频和记录功能仍应可用。
-- 界面简洁、少遮挡视频，遵循 `docs/design.md` 的雾白、深海色和海蓝配色。
+- 界面简洁、少遮挡视频。2026-11-30 用户确认第三轮蓝银 HTML 作为后续改版依据，
+  见 `docs/prototype/README.md` 与 `docs/prototype/reference-approved-blue.png`；保留圆润仪表与疏朗刻度，
+  不沿用后续暖色轮次的分段光环、读数光点、微网格和折角。用户不喜欢 Material Design 风格。
+  Android 0.4.0 / versionCode 8 已按定稿实现原生蓝银座舱；当前约定见 `docs/design.md`，旧雾白配色只作历史记录。
   悬浮条默认保持紧凑，只呈现必要读数，心率连接后再显示心率栏。
 - 用户偏好自然柔和的女声，同时需要旧设备上的可用响应速度。保留设备当前音色、
   语速和开关选择，不用文档中的默认值覆盖已有设置。
@@ -46,11 +49,12 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 
 | 文件 | 职责 |
 | --- | --- |
-| `BleController.java` | 扫描、连接、GATT 操作队列和断线重连 |
+| `BleController.java`、`core/SensorScan.java` | 扫描发现/候选分类与诊断、连接、GATT 操作队列和断线重连 |
 | `RideService.java` | 后台连接、状态快照、采样、计时和前台通知 |
 | `MainActivity.java`、`RideStyle.java` | 主界面、语音/视频入口和公共样式 |
+| `RideShell.java`、`RideIcon.java`、`CadenceGauge.java`、`VideoBackdrop.java` | 四页响应式框架、线形图标、踏频仪表和视频入口装饰 |
 | `RideSettings.java`、`RideUi.java` | 开骑、悬浮条、目标设置与原生界面组件 |
-| `HistoryActivity.java`、`RideChart.java` | 历史三图、周统计、系统文件选择器导出与恢复 |
+| `HistoryActivity.java`、`RideChart.java`、`WeekChart.java`、`RideSparkline.java` | 列表/独立详情、三图/样本、周统计与缩略图、系统选择器导出与恢复 |
 | `RideOverlay.java` | 悬浮条、位置、手势和返回主页 |
 | `VideoActivity.java`、`VideoDucking.java` | 本地视频和播报期间的音量协调 |
 | `RideAnnouncer.java`、`DevTtsVoice.java`、`NaturalVoice.java` | 语音设置、可选dev-tts适配、原有离线引擎、音频焦点和取消 |
@@ -84,15 +88,20 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 
 ## 验证事实与待测边界
 
+- 当前 0.4.1 / code 9 改进心率发现：保留全部 BLE、显示总数/候选数、展开无需重扫、失败原因与未确认设备连接提示；仍严格检查180D/2A37，未实现Zepp私有协议。含AAR构建、41项单测、Lint 0 errors/16 warnings及包/SDK/模型/权限/签名检查通过，16KB警告保留。
+- 0.4.1仅在隔离Android13模拟器检查扫描关闭/空态、临时合成候选与确认、375dp/横竖屏/字体2.0；记录和偏好字节不变、临时设置恢复。真实手机只读确认Redmi Note 7 Pro/Android14已装0.4.0/code8；用户连接并自行滑回顶部后，约17秒三次画面中有效心率发生变化，GTR4当前模式实时接收/竖屏显示初验通过。未安装新版、代操作手机或读取私人记录；0.4.1实机和心率保存/超时/视频悬浮条仍待测，见`docs/verification-0.4.1.md`。以下0.4.0/0.3.x为各自历史轮次结果。
+- 0.4.0 / code 8：蓝银原生四页与独立详情已实现，37项单测通过，Lint 0 errors/16 warnings；含真实dev-tts AAR，SDK/Voice.zip、22项模型、权限及签名检查通过。签名与保留的0.3.2证据一致（此前与0.3.1核对）；16KB上游警告保留。
+- 0.4.0仅操作隔离Android13模拟器：四页、历史三指标/样本/相邻记录/返回位置、缺失/真实0/中断、375dp/横竖屏/字体2.0、48dp、CSV导出、ZIP备份重复恢复、本地测试视频与悬浮条拖动/锁定/返回/关闭通过。三条合成CSV哈希不变、导出/ZIP内容一致，临时模拟器设置已恢复。未安装或操作真实手机，未验证本版BLE、动态骑行或实际语音；见`docs/verification-0.4.0.md`。
 - 本应用已经在红米上验证过连接、持续停踩零值、暂停/继续/保存、本地视频和悬浮条。
   0.2.2 另外验证了悬浮条横竖屏、大字体、拖动、关闭和点按返回。
 - 本应用动态踩踏、视频中的动态读数、真实骑行时的悬浮状态切换、C5/平板、
   第三方视频应用、长时间运行及真实断线重连仍待实测。
-- GTR 4 尚未验证标准 BLE 心率广播和实际接收，连接心率后的布局也仍待实测。
-  手表测试未完成前，产品说明保留“待测”。
+- GTR 4 已在手机现有0.4.0初验有效心率持续更新与竖屏显示；接收器只使用180D/2A37，本次未抓取原始GATT。
+  当前手表固件和心率页开启路径尚未记录，不推断所有固件均兼容。实际记录/12秒超时/重连/视频悬浮条和0.4.1实机仍待测。
+  当前已连接并更新时沿用成功模式，不重复要求绑定、扫描或询问电量；原界面“GTR4待实测”是静态文案。
 - QZ 的历史动态实测、147 条真实帧回放、合成心率/FIT 样例和本应用硬件测试分别记录。
   单元测试和协议回放通过不能作为本应用动态骑行通过的证明。
-- 0.3.0六项功能及0.3.1关键日志的软件检查通过（25项单测，Lint 0 errors/15 warnings），用户选择实机留待下次。红米只装过0.3.0预备构建，最终SAF修正及日志未再安装；验收该基线时使用0.3.1最终APK。
+- 0.3.0六项功能及0.3.1关键日志的软件检查通过（25项单测，Lint 0 errors/15 warnings），用户选择实机留待下次。该轮结束时红米只装过0.3.0预备构建，最终SAF修正及日志未再安装；2026-12-01已只读确认手机后来装有0.4.0，不将其算作0.4.1实测。
 - 0.3.2 / versionCode 7 已含本机真实 dev-tts AAR 打包，35项单测及Lint通过（0 errors/18 warnings）；SDK类/Voice.zip、22项原模型资源、权限与签名检查通过，签名与0.3.1一致。本轮未安装/操作设备，新声音实机待测。此前无AAR编译/35项单测也通过。上游libbd_ettf.so的16KB对齐警告未解决；旧0.3.1不能用于验收新声音。
 - dev-tts AAR由本机单独提供，通过`-PdevTtsAar`或忽略的app/libs位置接入，不加入Git。默认优先推荐声音，保留原音色/语速/开关作备用；SDK无就绪回调及音色/语速设置API，不宣称固定女声或所用系统声音必然离线。
 - 本地0.3.2源码ZIP附用户提供的dev-tts原始AAR，并包含完整应用源码、原有模型和sherpa对应源码；不声称包含dev-tts内部源码，不公开上传该AAR。打包轮次不重新声明历史设备保留检查。

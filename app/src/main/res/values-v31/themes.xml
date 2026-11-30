@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.C1Ride" parent="Theme.C1Ride.Base">
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">#111B2B</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_c1</item>
+    </style>
+</resources>

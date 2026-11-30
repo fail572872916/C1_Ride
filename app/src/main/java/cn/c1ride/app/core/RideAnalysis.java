@@ -8,6 +8,8 @@ public final class RideAnalysis {
     public final long startedMs,elapsedMs;
     public final boolean interrupted;
     public final double cadenceMean,powerMean,heartMean;
+    public final int sampleCount;
+    private final int[] validCounts=new int[3],maxima={-1,-1,-1};
     public RideAnalysis(List<RidePoint> points) { this(points,true); }
     public RideAnalysis(List<RidePoint> points,boolean retainSamples) {
         if (points.isEmpty()) throw new IllegalArgumentException("Empty ride");
@@ -16,7 +18,18 @@ public final class RideAnalysis {
         RidePoint last=points.get(points.size()-1); elapsedMs=last.elapsedMs;
         interrupted=!"stop".equals(last.kind);
         cadenceMean=mean(points,0); powerMean=mean(points,1); heartMean=mean(points,2);
+        int count=0;
+        for (RidePoint p:points) if (p.isSample()) {
+            count++;
+            for (int metric=0;metric<3;metric++) if (value(p,metric)>=0) {
+                validCounts[metric]++; maxima[metric]=Math.max(maxima[metric],value(p,metric));
+            }
+        }
+        sampleCount=count;
     }
+    /** Counts are samples, never an estimate of elapsed-time coverage. */
+    public int validCount(int metric) { return validCounts[metric]; }
+    public int maximum(int metric) { return maxima[metric]; }
     public static int value(RidePoint p,int metric) {
         return metric==0 ? p.cadence : metric==1 ? p.power : p.heart;
     }

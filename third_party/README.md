@@ -3,7 +3,7 @@
 The Java application is GPL-3.0. The following unmodified third-party inputs are
 redistributed with their upstream licenses. C1 Ride does not call a cloud voice API.
 
-## Optional dev-tts input (included in the local 0.3.2 test package)
+## Optional dev-tts input (included in the local 0.3.2 and 0.4.0 test packages)
 
 The preferred-voice adapter targets SpeechBroadcastKit 1.0.0 from
 https://gitee.com/Weli572872916/dev-tts at commit
@@ -17,7 +17,7 @@ system voice; the original offline choices below remain available as fallback.
 The SDK's own voice assets and native libraries are separate from the Kokoro
 inputs below. Their provider's notices remain applicable.
 
-The local 0.3.2 delivery includes the user's original AAR in the application
+The local 0.3.2 and 0.4.0 deliveries include the user's original AAR in the application
 source ZIP at `app/libs/speech-broadcast-1.0.0.aar`, so that snapshot builds with
 the same SDK by default. It remains excluded from Git and public uploads.
 Its SHA-256 is `3dcb889eaafb3d855e3907ee6c691b108a42f1e02f7ee4300295d3363958db88`.

@@ -22,7 +22,7 @@ final class BleController {
         return UUID.fromString(String.format(Locale.ROOT, "%08x-0000-1000-8000-00805f9b34fb", shortId));
     }
     interface Listener {
-        void devices(List<Candidate> devices, boolean heart, boolean scanning);
+        void devices(List<Candidate> devices, SensorScan scan);
         void state(boolean heart, String status);
         void bike(BikeProtocol.Reading reading);
         void heart(int bpm);
@@ -31,10 +31,16 @@ final class BleController {
         final BluetoothDevice device;
         final String name;
         final int rssi;
-        Candidate(BluetoothDevice device, String name, int rssi) {
+        final boolean advertisesHeart, recommended;
+        Candidate(BluetoothDevice device, String name, int rssi, boolean advertisesHeart, boolean recommended) {
             this.device = device; this.name = name; this.rssi = rssi;
+            this.advertisesHeart=advertisesHeart; this.recommended=recommended;
         }
         @Override public String toString() { return name + "   " + rssi + " dBm"; }
+        String label(boolean heart) {
+            return !heart ? name : name+"\n"+(advertisesHeart ? "广播含标准心率标识 · 连接后验证"
+                : recommended ? "名称匹配 · 心率服务待验证" : "其他 BLE 设备 · 心率服务未确认");
+        }
     }
     private final Context context;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -43,7 +49,8 @@ final class BleController {
     private final LinkedHashMap<String,Candidate> found = new LinkedHashMap<>();
     private BluetoothLeScanner scanner;
     private ScanCallback scanCallback;
-    private boolean scanHeart;
+    private boolean scanHeart, allHeartDevices;
+    private String scanFailure="";
     private final Link bikeLink = new Link(false), heartLink = new Link(true);
 
     BleController(Context context, Listener listener) {
@@ -57,72 +64,102 @@ final class BleController {
                 && c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
         return c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
-    void scan(boolean heart) {
+    void scan(boolean heart) { scan(heart,false); }
+    void scan(boolean heart, boolean allDevices) {
         stopScan();
-        RideLog.event("C1Ble","scan_requested target="+(heart ? "heart" : "bike"));
-        scanHeart = heart; found.clear();
-        if (!permitted(context)) { listener.state(heart, "请允许蓝牙权限"); return; }
+        scanHeart = heart; allHeartDevices=heart && allDevices; scanFailure=""; found.clear();
+        RideLog.event("C1Ble","scan_requested target="+(heart ? "heart" : "bike")+" all="+allHeartDevices);
+        if (!permitted(context)) { scanFailed("请允许蓝牙权限后重新扫描。","permission"); return; }
         try {
             if (adapter == null || !adapter.isEnabled()) {
-                listener.state(heart, "请先打开系统蓝牙"); return;
+                scanFailed("请先打开手机系统蓝牙，再点重新扫描。","bluetooth_off"); return;
             }
             if (Build.VERSION.SDK_INT < 31) {
                 LocationManager lm = context.getSystemService(LocationManager.class);
                 if (lm != null && !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
                         && !lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    listener.state(heart, "此系统扫描蓝牙需要打开位置开关"); return;
+                    scanFailed("Android 8–11 扫描蓝牙需要打开系统位置开关，再点重新扫描。","location_off"); return;
                 }
             }
             scanner = adapter.getBluetoothLeScanner();
-            if (scanner == null) { listener.state(heart, "蓝牙扫描暂不可用"); return; }
+            if (scanner == null) { scanFailed("蓝牙扫描暂不可用，请检查系统蓝牙后重试。","scanner_unavailable"); return; }
             scanCallback = new ScanCallback() {
                 @Override public void onScanResult(int type, ScanResult result) {
                     handler.post(() -> {
                         if (scanCallback != this) return;
-                        ScanRecord record = result.getScanRecord();
-                        String name = record == null ? null : record.getDeviceName();
-                        if (name == null) {
-                            try { name = result.getDevice().getName(); } catch (SecurityException ignored) {}
+                        try {
+                            ScanRecord record = result.getScanRecord();
+                            String name = record == null ? null : record.getDeviceName();
+                            if (name == null || name.trim().isEmpty()) {
+                                try { name = result.getDevice().getName(); } catch (SecurityException ignored) {}
+                            }
+                            String address=result.getDevice().getAddress();
+                            Candidate previous=found.get(address);
+                            if (name==null || name.trim().isEmpty())
+                                name=previous==null ? "未命名 BLE 设备 "+(found.size()+1) : previous.name;
+                            boolean standardHeart = record != null && record.getServiceUuids() != null
+                                && record.getServiceUuids().contains(new ParcelUuid(HEART_SERVICE));
+                            standardHeart|=previous!=null && previous.advertisesHeart;
+                            boolean matches=SensorScan.recommends(scanHeart,name,standardHeart);
+                            Candidate candidate = new Candidate(result.getDevice(),name,result.getRssi(),standardHeart,matches);
+                            found.put(address,candidate);
+                            // RSSI changes do not rebuild the picker or move its focused item.
+                            if (previous==null || !previous.name.equals(name)
+                                    || previous.advertisesHeart!=standardHeart || previous.recommended!=matches) publishScan();
+                        } catch (SecurityException | IllegalStateException error) {
+                            RideLog.warning("C1Ble","scan_result_failed",error);
+                            scanFailed("无法读取扫描结果，请检查手机蓝牙权限后重新扫描。","result_access");
                         }
-                        String upper = name == null ? "" : name.toUpperCase(Locale.ROOT);
-                        boolean standardHeart = record != null && record.getServiceUuids() != null
-                            && record.getServiceUuids().contains(new ParcelUuid(HEART_SERVICE));
-                        boolean matches = scanHeart
-                            ? standardHeart || upper.contains("GTR") || upper.contains("AMAZFIT")
-                                || upper.contains("ZEPP") || upper.contains("HEART")
-                            : upper.startsWith("KEEP_C1_LITE");
-                        if (!matches) return;
-                        Candidate candidate = new Candidate(result.getDevice(),
-                            name == null ? "蓝牙心率设备" : name, result.getRssi());
-                        found.put(result.getDevice().getAddress(), candidate);
-                        listener.devices(new ArrayList<>(found.values()), scanHeart, true);
                     });
                 }
                 @Override public void onScanFailed(int code) {
                     handler.post(() -> {
                         if (scanCallback != this) return;
                         RideLog.event("C1Ble","scan_failed code="+code);
-                        stopScan();
-                        listener.state(scanHeart, "扫描失败（" + code + "），请稍后重试");
+                        scanFailed(code==ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY
+                            ? "扫描过于频繁，请稍等 30 秒后重新扫描。"
+                            : "蓝牙扫描失败（"+code+"），请稍后重新扫描。","system_error");
                     });
                 }
             };
             ScanCallback current = scanCallback;
             scanner.startScan(null, new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), current);
-            listener.devices(new ArrayList<>(), scanHeart, true);
-            handler.postDelayed(() -> { if (scanCallback == current) stopScan(); }, 12000);
+            publishScan();
+            handler.postDelayed(() -> { if (scanCallback == current) stopScan(); }, heart ? 20000 : 12000);
         } catch (SecurityException | IllegalStateException error) {
-            stopScan(); listener.state(heart, "无法扫描，请检查蓝牙权限和开关");
+            RideLog.warning("C1Ble","scan_exception",error);
+            scanFailed("无法扫描，请检查手机蓝牙权限和蓝牙开关后重试。","exception");
         }
+    }
+    private void scanFailed(String message, String reason) {
+        scanFailure=message;
+        RideLog.event("C1Ble","scan_rejected target="+(scanHeart ? "heart" : "bike")+" reason="+reason);
+        if (scanCallback!=null) stopScan(); else publishScan();
+    }
+    void showAllHeartDevices(boolean all) {
+        if (!scanHeart) return;
+        allHeartDevices=all;
+        RideLog.event("C1Ble","scan_visibility all="+all);
+        publishScan();
+    }
+    private int recommendedCount() {
+        int count=0; for (Candidate c:found.values()) if (c.recommended) count++; return count;
+    }
+    private void publishScan() {
+        List<Candidate> visible=new ArrayList<>();
+        for (Candidate c:found.values()) if (c.recommended || allHeartDevices) visible.add(c);
+        listener.devices(visible,new SensorScan(scanHeart,scanCallback!=null,allHeartDevices,
+            found.size(),recommendedCount(),scanFailure));
     }
     void stopScan() {
         if (scanCallback == null) return;
-        RideLog.event("C1Ble","scan_stopped target="+(scanHeart ? "heart" : "bike")+" matches="+found.size());
+        RideLog.event("C1Ble","scan_stopped target="+(scanHeart ? "heart" : "bike")+" seen="+found.size()
+            +" matches="+recommendedCount()+" all="+allHeartDevices);
         ScanCallback old = scanCallback; scanCallback = null;
         try { if (scanner != null) scanner.stopScan(old); }
         catch (SecurityException | IllegalStateException ignored) {}
-        listener.devices(new ArrayList<>(found.values()), scanHeart, false);
+        publishScan();
     }
     void connect(Candidate candidate, boolean heart) {
         stopScan(); (heart ? heartLink : bikeLink).start(candidate.device);

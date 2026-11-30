@@ -11,6 +11,11 @@ import static cn.c1ride.app.RideUi.*;
 
 final class RideSettings {
     private RideSettings() {}
+    static void showSection(Activity a,RideService service,Runnable chooseBike,int section) {
+        if (section==0) quick(a,service,chooseBike);
+        else if (section==1) overlay(a,service);
+        else targets(a,service);
+    }
     static void show(Activity a,RideService service,Runnable chooseBike) {
         new AlertDialog.Builder(a).setTitle("骑行设置")
             .setItems(new String[]{"一键开骑","悬浮条外观与位置","时长目标与间歇提醒"},(d,which) -> {
@@ -40,7 +45,7 @@ final class RideSettings {
         space(panel,8);
         int opacity=Math.max(75,Math.min(100,prefs.getInt("opacity",95)));
         TextView value=text(a,"背景不透明度："+opacity+"%",14,INK); panel.addView(value);
-        SeekBar seek=new SeekBar(a); seek.setMax(25); seek.setProgress(opacity-75); seek.setMinimumHeight(dp(a,48)); panel.addView(seek);
+        SeekBar seek=new SeekBar(a); seek.setMax(25); seek.setProgress(opacity-75); panel.addView(seek,new LinearLayout.LayoutParams(-1,dp(a,48)));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar,int p,boolean user) { value.setText(a.getString(R.string.overlay_opacity,p+75)); }
             @Override public void onStartTrackingTouch(SeekBar bar) {}

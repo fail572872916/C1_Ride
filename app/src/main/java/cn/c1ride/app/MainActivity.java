@@ -28,7 +28,13 @@ public final class MainActivity extends ComponentActivity implements RideService
     private RideService service;
     private boolean bound, wantOverlay, refreshVoice;
     private Runnable afterPermission;
-    private TextView bikeState, heartState, timer, rideState, cadence, power, heart, resistance, message, targetState;
+    private TextView bikeState, heartState, timer, rideState, power, heart, resistance, message, targetState;
+    private RideShell shell;
+    private CadenceGauge gauge;
+    private ProgressBar targetProgress;
+    private Button headerState;
+    private int currentPage;
+    private final int[] scrollPositions=new int[4];
     private Button start, save, floating, voice;
     private AlertDialog voiceDialog;
     private Switch voiceSwitch;
@@ -39,9 +45,11 @@ public final class MainActivity extends ComponentActivity implements RideService
     private boolean syncingVoice;
     private AlertDialog scanDialog;
     private TextView scanMessage;
-    private ArrayAdapter<String> scanAdapter;
+    private LinearLayout scanDeviceRows;
+    private CheckBox scanAllDevices;
+    private final List<String> scanLabels=new ArrayList<>();
     private List<BleController.Candidate> scanResults=new ArrayList<>();
-    private boolean scanningHeart;
+    private boolean scanningHeart, scanQuick;
     private RideService.Snapshot current=new RideService.Snapshot();
 
 
@@ -89,12 +97,18 @@ public final class MainActivity extends ComponentActivity implements RideService
             wantOverlay=state.getBoolean("wantOverlay",false);
             refreshVoice=state.getBoolean("refreshVoice",false);
         }
+        currentPage=state==null ? getIntent().getIntExtra("page",0) : state.getInt("page",0);
+        if (currentPage!=1 && currentPage!=3) currentPage=0;
+        if (state!=null) { int[] positions=state.getIntArray("scroll"); if (positions!=null) System.arraycopy(positions,0,scrollPositions,0,Math.min(4,positions.length)); }
         buildUi();
+        shell.scroll.post(() -> shell.scroll.scrollTo(0,scrollPositions[currentPage]));
     }
     @Override public void onSaveInstanceState(Bundle state) {
         state.putBoolean("wantOverlay",wantOverlay);
         state.putBoolean("refreshVoice",refreshVoice);
 
+        if (shell!=null) scrollPositions[currentPage]=shell.scroll.getScrollY();
+        state.putInt("page",currentPage); state.putIntArray("scroll",scrollPositions);
         super.onSaveInstanceState(state);
     }
     @Override public void onStart() {
@@ -117,154 +131,189 @@ public final class MainActivity extends ComponentActivity implements RideService
         if (scanDialog!=null) scanDialog.dismiss();
         super.onDestroy();
     }
-    private int dp(float n) { return Math.round(n*getResources().getDisplayMetrics().density); }
-    private TextView text(String value,int size,int color) {
-        TextView t=new TextView(this); t.setText(value); t.setTextSize(size); t.setTextColor(color);
-        t.setFontFeatureSettings("tnum"); return t;
+    private int dp(float n) { return RideStyle.dp(this,n); }
+    private TextView text(String words,int size,int color) { return RideUi.text(this,words,size,color); }
+    private Button button(String words,boolean primary,Runnable action) { return RideUi.button(this,words,primary,action); }
+    private LinearLayout column() { return RideUi.column(this); }
+    private void space(LinearLayout l,int height) { RideUi.space(l,height); }
+    private void addPair(LinearLayout row,View first,View second) { RideUi.pair(row,first,second); }
+    private void divider(LinearLayout parent) { RideUi.line(parent); }
+    private void goPage(int page) {
+        if (page==2) { history(); return; }
+        if (page==currentPage && shell!=null) return;
+        if (shell!=null) scrollPositions[currentPage]=shell.scroll.getScrollY();
+        currentPage=page; buildUi();
+        shell.scroll.post(() -> shell.scroll.scrollTo(0,scrollPositions[currentPage]));
     }
-    private Button button(String value,boolean primary,Runnable action) {
-        Button b=new Button(this); b.setText(value); b.setAllCaps(false); b.setTextSize(15);
-        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},
-            new int[]{MUTED,primary ? WHITE : TEAL}));
-        b.setMinHeight(dp(48)); b.setMinimumWidth(0); b.setMinWidth(0);
-        b.setPadding(dp(12),dp(10),dp(12),dp(10)); b.setBackgroundTintList(null);
-        b.setBackground(RideStyle.interactive(this,primary ? TEAL : SOFT,12,primary));
-        b.setStateListAnimator(null); b.setOnClickListener(v -> action.run()); return b;
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent); setIntent(intent);
+        int page=intent.getIntExtra("page",0); goPage(page==1 || page==3 ? page : 0);
     }
-    private LinearLayout column() {
-        LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l;
-    }
-    private void space(LinearLayout l,int h) { l.addView(new View(this),new LinearLayout.LayoutParams(1,dp(h))); }
     private void buildUi() {
-        FrameLayout outer=new FrameLayout(this); outer.setBackgroundColor(PAPER);
-        ViewCompat.setOnApplyWindowInsetsListener(outer,(view,insets) -> {
-            androidx.core.graphics.Insets bars=insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(bars.left,bars.top,bars.right,bars.bottom); return insets;
-        });
-        LinearLayout page=column(); outer.addView(page,new FrameLayout.LayoutParams(-1,-1));
-        ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true); scroll.setClipToPadding(false);
-        page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        FrameLayout center=new FrameLayout(this); scroll.addView(center);
-        LinearLayout body=column(); int gutter=getResources().getConfiguration().screenWidthDp>=600 ? 32 : 20;
-        body.setPadding(dp(gutter),dp(16),dp(gutter),dp(8));
-        center.addView(body,new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(880)),
-            -2,Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
-        boolean largeHeader=getResources().getConfiguration().fontScale>=1.6f;
-        if (largeHeader) header.setOrientation(LinearLayout.VERTICAL);
-        TextView title=text("骑伴 C1",26,INK); title.setTypeface(null,Typeface.BOLD);
-        header.addView(title,new LinearLayout.LayoutParams(largeHeader ? -1 : 0,-2,largeHeader ? 0 : 1));
-        header.addView(button("骑行记录",false,this::history),new LinearLayout.LayoutParams(-2,-2)); body.addView(header);
-        TextView intro=text("看视频，也看得到每一次踩踏。",14,MUTED); body.addView(intro); space(body,16);
-
-        LinearLayout clock=column(); clock.setPadding(dp(16),dp(14),dp(16),dp(12));
-        clock.setBackground(RideStyle.surface(this,INK,20));
-        LinearLayout clockHeader=new LinearLayout(this); clockHeader.setGravity(Gravity.CENTER_VERTICAL);
-        clockHeader.addView(text("骑行用时",13,SOFT),new LinearLayout.LayoutParams(0,-2,1));
-        rideState=text("准备开始",13,WHITE); clockHeader.addView(rideState); clock.addView(clockHeader);
-        timer=text("00:00:00",44,WHITE); timer.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));
-        timer.setGravity(Gravity.CENTER); timer.setTextDirection(View.TEXT_DIRECTION_LTR); timer.setMaxLines(1);
-        timer.setAutoSizeTextTypeUniformWithConfiguration(26,44,1,TypedValue.COMPLEX_UNIT_SP);
-        clock.addView(timer,new LinearLayout.LayoutParams(-1,dp(64)));
-        targetState=text("",13,SOFT); targetState.setPadding(0,dp(8),0,0); clock.addView(targetState);
-        body.addView(clock); space(body,12);
-
-        LinearLayout metrics=column(); metrics.setPadding(dp(8),dp(4),dp(8),dp(4));
-        metrics.setBackground(RideStyle.surface(this,WHITE,16)); body.addView(metrics);
-        boolean wide=getResources().getConfiguration().screenWidthDp>=600;
-        float scale=getResources().getConfiguration().fontScale;
-        int columns=scale>=1.6f ? (wide ? 2 : 1) : (wide ? 4 : 2);
-        String[] labels={"踏频","单车功率","心率","阻力"}, units={"rpm","W","bpm","档"};
-        TextView[] values=new TextView[4]; LinearLayout row=null;
-        for (int i=0;i<4;i++) {
-            if (i%columns==0) {
-                if (i>0) divider(metrics);
-                row=new LinearLayout(this); metrics.addView(row);
-            }
-            values[i]=metric(row,labels[i],units[i]);
-        }
-        cadence=values[0]; power=values[1]; heart=values[2]; resistance=values[3]; space(body,12);
-
-        LinearLayout devices=column(); devices.setPadding(dp(12),dp(4),dp(12),dp(4));
-        devices.setBackground(RideStyle.surface(this,WHITE,16)); body.addView(devices);
-        bikeState=deviceRow(devices,"Keep C1 Lite","选择单车",() -> beginScan(false));
-        divider(devices); heartState=deviceRow(devices,"蓝牙心率 / GTR 4","连接心率",() -> beginScan(true));
-        space(body,12);
-        LinearLayout tools=new LinearLayout(this); if (scale>=1.6f && !wide) tools.setOrientation(LinearLayout.VERTICAL);
-        body.addView(tools);
-        floating=button("显示悬浮条",false,this::toggleOverlay);
-        addPair(tools,button("打开视频",false,this::chooseVideo),floating);
-        space(body,8);
-        voice=button("语音播报：关闭",false,this::voiceSettings);
-        voice.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        body.addView(voice,new LinearLayout.LayoutParams(-1,-2));
-        space(body,8); body.addView(button("骑行设置",false,() -> {
-            if (service!=null) RideSettings.show(this,service,() -> beginScan(false));
-        }),new LinearLayout.LayoutParams(-1,-2));
-        message=text("连接单车后，点击开始骑行。",13,MUTED);
-        message.setPadding(dp(2),dp(12),dp(2),dp(4)); body.addView(message);
-        Button about=button("使用说明与开源信息",false,this::about);
-        about.setBackground(RideStyle.interactive(this,PAPER,8,false)); about.setTextColor(MUTED);
-        body.addView(about,new LinearLayout.LayoutParams(-1,-2));
-
-        FrameLayout dock=new FrameLayout(this); dock.setBackgroundColor(WHITE);
-        LinearLayout actions=new LinearLayout(this);
-        if (scale>=1.6f && !wide) actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setPadding(dp(gutter),dp(12),dp(gutter),dp(12));
-        dock.addView(actions,new FrameLayout.LayoutParams(Math.min(getResources().getDisplayMetrics().widthPixels,dp(880)),
-            -2,Gravity.CENTER_HORIZONTAL)); page.addView(dock,new LinearLayout.LayoutParams(-1,-2));
-        start=button("一键开骑",true,this::startRide);
-        save=button("结束并保存",false,() -> { if (service!=null) service.finishRide(); });
-        start.setMinHeight(dp(52)); save.setMinHeight(dp(52)); addPair(actions,start,save);
-        setContentView(outer); changed(current);
+        timer=null; rideState=null; bikeState=null; heartState=null; power=null; heart=null; resistance=null;
+        message=null; targetState=null; gauge=null; targetProgress=null; start=null; save=null; floating=null; voice=null;
+        String[] titles={"骑行座舱","边看，边骑。","骑行记录","偏好与设备"};
+        String[] hints={"把握自己的节奏","打开喜欢的视频，数据随行","只保存在这台设备","让陪伴刚刚好"};
+        shell=new RideShell(this,currentPage,titles[currentPage],hints[currentPage],this::goPage);
+        if (getResources().getConfiguration().fontScale<1.6f) {
+            headerState=button("连接单车",false,() -> beginScan(false));
+            headerState.setTextSize(12); shell.header.addView(headerState,new LinearLayout.LayoutParams(-2,-2));
+        } else headerState=null;
+        if (currentPage==0) buildRide(); else if (currentPage==1) buildVideo(); else buildSettings();
+        changed(current);
     }
-    private void addPair(LinearLayout row,View first,View second) {
+    private void buildRide() {
+        boolean split=shell.wide && getResources().getConfiguration().fontScale<1.6f;
+        LinearLayout columns=new LinearLayout(this); if (!split) columns.setOrientation(LinearLayout.VERTICAL);
+        shell.body.addView(columns);
+        LinearLayout cockpit=RideUi.card(this); cockpit.setBackground(RideStyle.cockpit(this));
+        columns.addView(cockpit,new LinearLayout.LayoutParams(split ? 0 : -1,-2,split ? 1.25f : 0));
+        rideState=text("准备开骑",12,TEAL); cockpit.addView(rideState);
+        gauge=new CadenceGauge(this); cockpit.addView(gauge,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout metrics=new LinearLayout(this);
+        if (getResources().getConfiguration().fontScale>=1.6f) metrics.setOrientation(LinearLayout.VERTICAL);
+        power=metric(metrics,"单车功率 · W","单车上报值",SILVER);
+        resistance=metric(metrics,"阻力 · 档","仅显示",INK);
+        heart=metric(metrics,"心率 · bpm","可选蓝牙心率",ROSE); cockpit.addView(metrics);
+        space(cockpit,18); divider(cockpit); space(cockpit,16);
+        cockpit.addView(text("有效骑行用时",12,MUTED));
+        timer=text("00:00:00",36,INK); timer.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
+        timer.setTextDirection(View.TEXT_DIRECTION_LTR); timer.setMaxLines(1);
+        timer.setAutoSizeTextTypeUniformWithConfiguration(24,36,1,TypedValue.COMPLEX_UNIT_SP);
+        cockpit.addView(timer,new LinearLayout.LayoutParams(-1,dp(getResources().getConfiguration().fontScale>=1.6f ? 86 : 54)));
+        cockpit.addView(text("停踩继续计时 · 休息时可暂停",12,MUTED));
+        space(cockpit,18);
+        targetProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        targetProgress.setMax(1000); targetProgress.setProgressTintList(ColorStateList.valueOf(SILVER));
+        targetProgress.setProgressBackgroundTintList(ColorStateList.valueOf(LINE));
+        targetProgress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        cockpit.addView(targetProgress,new LinearLayout.LayoutParams(-1,dp(6)));
+        targetState=text("未设时长目标",12,MUTED); targetState.setPadding(0,dp(8),0,0); cockpit.addView(targetState);
+
+        LinearLayout aside=column(); LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(split ? 0 : -1,-2,split ? 1 : 0);
+        if (split) ap.setMarginStart(dp(24)); else ap.topMargin=dp(20); columns.addView(aside,ap);
+        aside.addView(videoEntry()); space(aside,20);
+        aside.addView(RideUi.heading(this,"设备连接",14)); space(aside,6);
+        bikeState=deviceRow(aside,RideIcon.BIKE,"Keep C1 Lite","踏频、单车功率与阻力",() -> beginScan(false));
+        divider(aside);
+        heartState=deviceRow(aside,RideIcon.HEART,"蓝牙心率","可选设备 · GTR 4 待实测",() -> beginScan(true)); divider(aside);
+        space(aside,18);
+        voice=button("语音陪伴 · 关闭",false,this::voiceSettings); voice.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        voice.setCompoundDrawablesWithIntrinsicBounds(new RideIcon(this,RideIcon.VOICE,TEAL),null,null,null);
+        voice.setCompoundDrawablePadding(dp(12)); aside.addView(voice,new LinearLayout.LayoutParams(-1,-2)); space(aside,10);
+        LinearLayout options=RideUi.actions(this);
+        addPair(options,button("目标与间歇",false,() -> settings(2)),button("悬浮条设置",false,() -> settings(1))); aside.addView(options);
+        space(aside,10); floating=button("显示悬浮条",false,this::toggleOverlay); aside.addView(floating,new LinearLayout.LayoutParams(-1,-2));
+        message=text("连接单车后，点击一键开骑。",12,MUTED); message.setPadding(0,dp(14),0,0); aside.addView(message);
+        addRideDock();
+    }
+    private TextView metric(LinearLayout row,String label,String note,int color) {
+        LinearLayout box=column(); box.setPadding(dp(4),dp(10),dp(4),dp(10));
+        box.addView(text(label,12,MUTED)); TextView value=text("—",32,color);
+        value.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD)); box.addView(value);
+        box.addView(text(note,11,MUTED));
         boolean vertical=row.getOrientation()==LinearLayout.VERTICAL;
-        row.addView(first,new LinearLayout.LayoutParams(vertical ? -1 : 0,-2,vertical ? 0 : 1));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(vertical ? -1 : 0,-2,vertical ? 0 : 1);
-        if (vertical) p.topMargin=dp(8); else p.setMarginStart(dp(8)); row.addView(second,p);
+        row.addView(box,new LinearLayout.LayoutParams(vertical ? -1 : 0,-2,vertical ? 0 : 1)); return value;
     }
-    private void divider(LinearLayout parent) {
-        View line=new View(this); line.setBackgroundColor(SOFT);
-        parent.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
+    private TextView deviceRow(LinearLayout parent,int icon,String title,String note,Runnable click) {
+        LinearLayout row=RideUi.entry(this,icon,title,note,click); parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        TextView state=text("未连接",12,MUTED); state.setPadding(dp(52),0,dp(12),dp(12)); parent.addView(state); return state;
     }
-    private TextView deviceRow(LinearLayout parent,String name,String action,Runnable click) {
-        LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0,dp(6),0,dp(6));
-        LinearLayout label=column(); label.setPadding(0,0,dp(8),0); label.addView(text(name,14,INK));
-        TextView state=text("未连接",12,MUTED); label.addView(state);
-        row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-        row.addView(button(action,false,click),new LinearLayout.LayoutParams(-2,-2));
-        parent.addView(row); return state;
+    private View videoEntry() {
+        FrameLayout frame=new FrameLayout(this); frame.setBackground(RideStyle.outlined(this,WHITE,14)); frame.setClipToOutline(true);
+        int height=getResources().getConfiguration().fontScale>=1.6f ? 260 : currentPage==1 && shell.wide ? 320 : 190;
+        frame.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(height)));
+        frame.addView(new VideoBackdrop(this),new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout label=column(); label.setPadding(dp(18),dp(100),dp(18),dp(18));
+        TextView title=RideUi.heading(this,"边看，边骑。",23); label.addView(title);
+        label.addView(text("选择本地视频或已安装的视频应用  ›",12,INK)); frame.addView(label,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        frame.setMinimumHeight(dp(190)); frame.setFocusable(true); frame.setContentDescription("打开视频，选择本地视频或视频应用");
+        frame.setForeground(RideStyle.interactive(this,android.graphics.Color.TRANSPARENT,14,true));
+        frame.setOnClickListener(v -> chooseVideo()); return frame;
     }
-    private TextView metric(LinearLayout row,String label,String unit) {
-        LinearLayout box=column(); box.setPadding(dp(8),dp(10),dp(8),dp(10)); box.setGravity(Gravity.CENTER);
-        TextView name=text(label+"  "+unit,12,MUTED); name.setGravity(Gravity.CENTER); box.addView(name);
-        TextView value=text("—",36,INK); value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        value.setGravity(Gravity.CENTER); box.addView(value);
-        row.addView(box,new LinearLayout.LayoutParams(0,-2,1)); return value;
+    private void addRideDock() {
+        LinearLayout dock=column(); dock.setPadding(dp(20),dp(12),dp(20),dp(12)); dock.setBackgroundColor(WHITE);
+        LinearLayout actions=RideUi.actions(this);
+        start=button("一键开骑",true,this::startRide); save=button("结束并保存",false,this::confirmFinish);
+        addPair(actions,start,save); dock.addView(actions); shell.dock(dock);
+    }
+    private void confirmFinish() {
+        if (service==null || !current.hasRide) return;
+        new AlertDialog.Builder(this).setTitle("结束本次骑行？")
+            .setMessage("记录将保存在本机，可在骑行记录中查看曲线并导出 CSV / FIT。")
+            .setNegativeButton("继续骑行",null).setPositiveButton("结束并保存",(d,w) -> {
+                if (service==null || !current.hasRide) return;
+                java.io.File file=service.activeFile(); service.finishRide();
+                if (file!=null && service.snapshot().message.startsWith("CSV 已保存")) {
+                    new AlertDialog.Builder(this).setTitle("本次记录已保存")
+                        .setMessage("CSV 已保存，FIT 正在后台生成。")
+                        .setNegativeButton("留在座舱",null).setPositiveButton("查看记录",(a,b) ->
+                            startActivity(new Intent(this,HistoryActivity.class).putExtra("record",file.getName()))).show();
+                }
+            }).show();
+    }
+    private void buildVideo() {
+        shell.body.addView(videoEntry()); space(shell.body,18);
+        LinearLayout controls=RideUi.card(this); controls.addView(RideUi.heading(this,"视频里的骑行搭档",18)); space(controls,8);
+        controls.addView(text("本地视频全屏播放；悬浮条在切到视频后显示。",13,MUTED)); space(controls,14);
+        LinearLayout actions=RideUi.actions(this); floating=button("显示悬浮条",true,this::toggleOverlay);
+        addPair(actions,floating,button("选择视频",false,this::chooseVideo)); controls.addView(actions); space(controls,10);
+        controls.addView(RideUi.entry(this,RideIcon.OVERLAY,"自定义悬浮条","指标、透明度与位置锁定",() -> settings(1)));
+        divider(controls); voice=button("语音陪伴 · 关闭",false,this::voiceSettings); controls.addView(voice,new LinearLayout.LayoutParams(-1,-2));
+        shell.body.addView(controls); space(shell.body,18);
+        LinearLayout tips=column(); tips.addView(RideUi.heading(this,"保持画面，也保持记录",16)); space(tips,10);
+        tips.addView(text("先一键开骑，再打开视频。暂停排除有效用时，停踩仍计时。\n\n点按悬浮条可返回座舱；× 只隐藏悬浮条，不结束骑行。第三方视频应用的悬浮与声音配合仍需实测。",13,MUTED)); shell.body.addView(tips);
+        message=text("",12,MUTED); message.setPadding(0,dp(18),0,0); shell.body.addView(message); addRideDock();
+    }
+    private void buildSettings() {
+        LinearLayout devices=RideUi.card(this); devices.addView(RideUi.heading(this,"我的设备",18)); space(devices,10);
+        bikeState=deviceRow(devices,RideIcon.BIKE,"Keep C1 Lite","已选择的单车会自动记住",() -> beginScan(false)); divider(devices);
+        heartState=deviceRow(devices,RideIcon.HEART,"蓝牙心率","GTR 4 广播能力待实测",() -> beginScan(true));
+        shell.body.addView(devices); space(shell.body,18);
+        LinearLayout preferences=RideUi.card(this); preferences.addView(RideUi.heading(this,"骑行偏好",18)); space(preferences,10);
+        preferences.addView(RideUi.entry(this,RideIcon.RIDE,"一键开骑","记住单车，设置开始后的悬浮条",() -> settings(0))); divider(preferences);
+        preferences.addView(RideUi.entry(this,RideIcon.OVERLAY,"悬浮条外观与位置","选择读数、背景透明度和锁定",() -> settings(1))); divider(preferences);
+        preferences.addView(RideUi.entry(this,RideIcon.TARGET,"时长目标与间歇提醒","按有效骑行用时提醒，不调整阻力",() -> settings(2))); divider(preferences);
+        voice=button("语音陪伴 · 关闭",false,this::voiceSettings); preferences.addView(voice,new LinearLayout.LayoutParams(-1,-2));
+        shell.body.addView(preferences); space(shell.body,18);
+        LinearLayout local=RideUi.card(this); local.addView(RideUi.heading(this,"记录与应用",18)); space(local,10);
+        local.addView(RideUi.entry(this,RideIcon.HISTORY,"骑行记录与备份","真实曲线、导出和全部记录备份",this::history)); divider(local);
+        local.addView(RideUi.entry(this,RideIcon.SETTINGS,"使用说明与开源信息","骑伴 C1 · "+BuildConfig.VERSION_NAME+" · GPL-3.0",this::about));
+        shell.body.addView(local); space(shell.body,18);
+        shell.body.addView(text("记录只保存在本机，无需账号。\n支持 Android 8.0 及以上，C5 与 GTR 4 兼容性待实测。",12,MUTED));
+    }
+    private void settings(int section) {
+        if (service==null) { toast("正在准备，请稍候重试"); return; }
+        RideSettings.showSection(this,service,() -> beginScan(false),section);
     }
     @Override public void changed(RideService.Snapshot s) {
-        current=s; if (timer==null) return;
-        timer.setText(RideService.duration(s.elapsedMs));
-        rideState.setText(s.recording ? "正在记录" : s.hasRide ? "已暂停" : s.elapsedMs>0 ? "本次记录已保存" : "准备开始");
-        bikeState.setText(s.bikeStatus==null ? "未连接" : s.bikeStatus);
-        heartState.setText(s.heartStatus==null ? "未连接" : s.heartStatus);
-        bikeState.setTextColor(s.bikeStatus!=null && s.bikeStatus.startsWith("已连接") ? TEAL : MUTED);
-        heartState.setTextColor(s.heartStatus!=null && s.heartStatus.startsWith("已连接") ? TEAL : MUTED);
-        cadence.setText(number(s.cadence)); power.setText(number(s.power));
-        heart.setText(number(s.heart)); resistance.setText(number(s.resistance));
-        start.setText(s.quickStarting ? "取消开骑" : s.recording ? "暂停骑行" : s.hasRide ? "继续骑行" : "一键开骑");
-        start.setEnabled(!s.archiveBusy);
-        targetState.setText(s.targetStatus==null ? "" : s.targetStatus);
-        targetState.setVisibility(targetState.length()==0 ? View.GONE : View.VISIBLE);
-        save.setEnabled(s.hasRide); save.setAlpha(s.hasRide ? 1f : .45f);
-        floating.setText(s.overlay ? "关闭悬浮条" : "显示悬浮条");
-        voice.setText(getString(R.string.voice_entry,s.voiceEnabled ? "每"+intervalLabel(s.voiceInterval) : "关闭"));
-        message.setText(s.message==null ? "连接单车后，点击开始骑行。" : s.message);
+        current=s; if (shell==null) return;
+        if (headerState!=null) headerState.setText(s.cadence>=0 ? "C1 Lite 已连接" : s.quickStarting ? "正在连接…" : "连接单车");
+        if (timer!=null) timer.setText(RideService.duration(s.elapsedMs));
+        if (rideState!=null) {
+            rideState.setText(s.quickStarting ? "◌  等待有效读数" : s.recording ? "●  正在记录" : s.hasRide ? "Ⅱ  已暂停" : s.elapsedMs>0 ? "○  本次记录已保存" : "○  准备开骑");
+            rideState.setTextColor(s.hasRide && !s.recording ? AMBER : TEAL);
+        }
+        if (bikeState!=null) bikeState.setText(s.bikeStatus==null ? "未连接" : s.bikeStatus);
+        if (heartState!=null) heartState.setText(s.heartStatus==null ? "未连接" : s.heartStatus);
+        if (gauge!=null) gauge.update(s.cadence);
+        if (power!=null) power.setText(number(s.power));
+        if (heart!=null) heart.setText(number(s.heart));
+        if (resistance!=null) resistance.setText(number(s.resistance));
+        if (start!=null) { start.setText(s.quickStarting ? "取消开骑" : s.recording ? "暂停骑行" : s.hasRide ? "继续骑行" : "一键开骑"); start.setEnabled(!s.archiveBusy); }
+        if (save!=null) { save.setEnabled(s.hasRide); save.setAlpha(s.hasRide ? 1f : .45f); }
+        if (floating!=null) floating.setText(s.overlay ? "关闭悬浮条" : "显示悬浮条");
+        if (voice!=null) voice.setText(getString(R.string.voice_entry,s.voiceEnabled ? "每"+intervalLabel(s.voiceInterval) : "定时播报已关闭"));
+        if (targetState!=null) {
+            targetState.setText(s.targetStatus==null || s.targetStatus.isEmpty() ? "未设时长目标" : s.targetStatus);
+            int minutes=service==null ? getSharedPreferences("ride",0).getInt("goalMinutes",0) : service.targetConfig().goalMinutes;
+            targetProgress.setVisibility(minutes>0 ? View.VISIBLE : View.GONE);
+            targetProgress.setProgress(minutes>0 ? (int)Math.min(1000,s.elapsedMs*1000/(minutes*60000L)) : 0);
+        }
+        if (message!=null) message.setText(s.message==null ? "连接单车后，点击一键开骑。" : s.message);
         updateVoiceDialog(s);
     }
+
     private void startRide() {
         if (service==null) { toast("正在准备，请稍候重试"); return; }
         if (current.quickStarting) { service.cancelQuickRide(); return; }
@@ -358,8 +407,8 @@ public final class MainActivity extends ComponentActivity implements RideService
     }
     private void updateVoiceDialog(RideService.Snapshot s) {
         if (voiceSwitch==null) return;
-        voiceSound.setText("声音："+(s.voiceName==null ? RideAnnouncer.VOICE_NAMES[RideAnnouncer.DEV_TTS] : s.voiceName));
-        voiceSpeed.setText((s.voiceChoice==RideAnnouncer.DEV_TTS ? "备用语速：" : "语速：")+voiceSpeedName(s.voiceSpeed));
+        voiceSound.setText(getString(R.string.voice_sound,s.voiceName==null ? RideAnnouncer.VOICE_NAMES[RideAnnouncer.DEV_TTS] : s.voiceName));
+        voiceSpeed.setText(getString(s.voiceChoice==RideAnnouncer.DEV_TTS ? R.string.voice_backup_speed : R.string.voice_speed,voiceSpeedName(s.voiceSpeed)));
         voiceDetail.setText(s.voiceStatus==null ? "正在准备中文语音…" : s.voiceStatus);
         voiceLast.setText(s.lastSpeech==null || s.lastSpeech.isEmpty() ? "" : "最近播报："+s.lastSpeech);
         voiceLast.setVisibility(voiceLast.length()==0 ? View.GONE : View.VISIBLE);
@@ -427,34 +476,64 @@ public final class MainActivity extends ComponentActivity implements RideService
     private void beginScan(boolean hr,boolean quick) {
         running(() -> {
             if (!hr && current.quickStarting) service.cancelQuickRide();
-            scanningHeart=hr; scanResults=new ArrayList<>();
+            scanningHeart=hr; scanQuick=quick; scanResults=new ArrayList<>(); scanLabels.clear();
             LinearLayout panel=column(); panel.setPadding(dp(20),dp(8),dp(20),dp(8));
-            scanMessage=text(hr ? "寻找心率设备。GTR 4 需先开启可用的心率广播。" : "请给单车通电，并退出 Keep 和 QZ。",14,MUTED);
+            scanMessage=text("正在准备扫描…",14,INK);
+            scanMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             panel.addView(scanMessage);
-            ListView list=new ListView(this); scanAdapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new ArrayList<>());
-            list.setAdapter(scanAdapter); panel.addView(list,new LinearLayout.LayoutParams(-1,dp(210)));
+            if (hr) {
+                space(panel,10);
+                panel.addView(text("手表需支持并开启对外心率广播；普通蓝牙配对不等于心率广播。GTR 4 首次使用先在 Zepp 完成绑定。",13,MUTED));
+                scanAllDevices=RideUi.check(panel,"显示全部 BLE 设备（排查用）",false);
+                scanAllDevices.setOnCheckedChangeListener((v,all) -> {
+                    if (service!=null) service.showAllHeartDevices(all);
+                });
+            } else scanAllDevices=null;
+            scanDeviceRows=column(); panel.addView(scanDeviceRows);
+            ScrollView scroll=new ScrollView(this); scroll.addView(panel);
             scanDialog=new AlertDialog.Builder(this).setTitle(hr ? "选择心率设备" : "选择 C1 Lite")
-                .setView(panel).setNegativeButton("取消",null).create();
+                .setView(scroll).setNegativeButton("取消",null).setPositiveButton("重新扫描",null).create();
             scanDialog.setOnDismissListener(d -> { if (service!=null) service.stopScan(); });
-            list.setOnItemClickListener((p,v,position,id) -> {
-                if (position>=scanResults.size() || service==null) return;
-                BleController.Candidate candidate=scanResults.get(position);
-                scanDialog.dismiss();
-                if (quick && !hr) service.selectAndRide(candidate);
-                else service.connect(candidate,hr);
+            scanDialog.show();
+            scanDialog.getButton(AlertDialog.BUTTON_POSITIVE).setMinHeight(dp(48));
+            scanDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setMinHeight(dp(48));
+            scanDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                if (service!=null) service.scan(hr,scanAllDevices!=null && scanAllDevices.isChecked());
             });
-            scanDialog.show(); service.scan(hr);
+            service.scan(hr);
         });
     }
-    @Override public void devices(List<BleController.Candidate> found,boolean hr,boolean scanning) {
-        if (scanDialog==null || !scanDialog.isShowing() || hr!=scanningHeart) return;
-        scanResults=new ArrayList<>(found); scanAdapter.clear();
-        for (BleController.Candidate c:found) scanAdapter.add(c.toString());
-        scanAdapter.notifyDataSetChanged();
-        scanMessage.setText(scanning ? "正在扫描，点击设备连接。"
-            : found.isEmpty() ? hr ? "未找到。请确认手表有电，并已开启心率广播；普通蓝牙配对不等于心率广播。"
-                : "未找到 C1 Lite。请确认已通电、靠近，并退出 Keep 和 QZ。"
-            : "扫描结束，点击设备连接。");
+    @Override public void devices(List<BleController.Candidate> found,SensorScan scan) {
+        if (scanDialog==null || !scanDialog.isShowing() || scan.heart!=scanningHeart) return;
+        scanResults=new ArrayList<>(found);
+        scanMessage.setText(scan.message());
+        scanDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!scan.scanning);
+        List<String> labels=new ArrayList<>();
+        for (BleController.Candidate candidate:found) labels.add(candidate.label(scan.heart));
+        if (labels.equals(scanLabels)) return;
+        scanLabels.clear(); scanLabels.addAll(labels); scanDeviceRows.removeAllViews();
+        for (int i=0;i<labels.size();i++) {
+            final int position=i;
+            space(scanDeviceRows,8);
+            Button entry=button(labels.get(i),false,() -> selectScannedDevice(position));
+            entry.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            scanDeviceRows.addView(entry,new LinearLayout.LayoutParams(-1,-2));
+        }
+    }
+    private void selectScannedDevice(int position) {
+        if (position>=scanResults.size() || service==null) return;
+        BleController.Candidate candidate=scanResults.get(position);
+        if (scanningHeart && !candidate.advertisesHeart) {
+            new AlertDialog.Builder(this).setTitle("检查心率服务")
+                .setMessage("此设备的广播尚未确认标准心率服务。仅在这是自己的手表或心率设备时继续；应用将连接并检查，不提供心率服务就会断开。")
+                .setNegativeButton("返回",null).setPositiveButton("检查并连接",(d,w) -> connectScannedDevice(candidate)).show();
+        } else connectScannedDevice(candidate);
+    }
+    private void connectScannedDevice(BleController.Candidate candidate) {
+        if (service==null) return;
+        scanDialog.dismiss();
+        if (scanQuick && !scanningHeart) service.selectAndRide(candidate);
+        else service.connect(candidate,scanningHeart);
     }
     private void toggleOverlay() {
         if (service!=null && current.overlay) { service.setOverlay(false); return; }

@@ -9,6 +9,9 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 用户此前已要求清理早期交付目录；当前新增 `deliverables/C1-Ride-0.4.1/`，保留 `deliverables/C1-Ride-0.4.0/` 和 `deliverables/C1-Ride-0.3.2/` 原样，历程见 `docs/history.md`。
 本机默认 `app/libs/` 已备好用户提供的 dev-tts AAR；仍保持忽略，不公开上传。
 
+2026-12-02 新增独立 `watch/` Zepp OS 子项目，当前交付 `deliverables/C1-Ride-Watch-0.1.2/`，保留手表 0.1.1 原样；
+Android Studio/Git 根目录及三个 Android 交付目录保持原样。手表与 Android 分别记录版本、能力与验证结果。
+
 ## 项目目标与用户偏好
 
 - 为 Keep C1 Lite 提供独立应用，让用户边看视频边查看并记录真实骑行数据。
@@ -37,8 +40,9 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 | `docs/verification-0.2.0.md`、`docs/verification-0.2.1.md`、`docs/verification-0.2.2.md` | 历史连接、停踩、语音和悬浮条证据 |
 | `docs/roadmap.md` | 功能建议和优先级；实施范围以用户当前请求为准 |
 | `THIRD_PARTY_NOTICES.md`、`third_party/README.md` | 协议、语音模型、SDK 的来源和交付要求 |
+| `watch/README.md`、`docs/watch-quick-start.md`、`docs/verification-watch-0.1.2.md` | GTR 4 独立手表项目、安装、性能问题与本轮验证边界；0.1.1 真机反馈另留历史 |
 
-只读取与任务有关的源码。版本号以 `app/build.gradle.kts` 为准，当前能力以源码和
+只读取与任务有关的源码。Android 版本号以 `app/build.gradle.kts` 为准，手表以 `watch/app.json` 为准并同步 `watch/package.json`；当前能力以源码和
 对应版本的验证记录为准。已有断线重连、CSV/FIT 导出和中断 CSV 转 FIT 能力，
 规划前先检查，避免重复开发。
 
@@ -67,6 +71,44 @@ Android 开发、界面维护、硬件验证和开源交付。与用户沟通、
 
 协议、计时和记录逻辑保持可独立测试。延续现有架构，不为局部修改引入整体框架迁移
 或无关的 SDK、依赖升级。
+
+## GTR 4 独立手表项目
+
+- 当前手表 0.1.2 / code 3，用户设备仍装 0.1.1 / code 2，Zepp OS 3.5；普通 GTR 4 的 deviceSource 7930112/7930113、466×466。
+  不推断 Limited Edition 兼容。App ID 1172201 为未登记的本地开发占位，覆盖安装时保持以保留私有记录；正式发布需按平台登记。
+- `watch/core/protocol.js`、`bike-link.js`、`diagnostics.js`：同源 C1 协议、BLE 队列/异步兼容、固定短码与状态过滤。
+  `core/ride.js`、`files.js`、`history.js`、`platform/store.js`：真实读数时效、手动记录、持续 CSV、不覆盖存储与流式详情。
+  `page/index.js`、`ui/view.js`：自身实时心率、前台生命周期、圆屏交互、诊断与可点记录详情。
+  `core/runtime.js`：单个自调度前台 timer、固定大小分钟技术汇总。
+- 用户已反馈 **0.1.1 连接正常，骑行有数据，包括心率**。此前 0.1.0 在服务检查阶段失败；
+  本轮无设备日志/原始截图，不确定哪项兼容修正起效。不要再写成连接全部待测，也不扩大为精度/保存/超时重连全部通过。
+  用户选择继续骑行，保存与详情保留待测；不重复打断测试、催找 Zepp 日志入口、绑定或踩踏。
+- 后续用户已反馈 **0.1.1 运行久后整个手表变慢，单车自带屏幕仍待开始**；不要改写成“长时通过”或只有“未测”。
+  用户确认原 Keep 能让屏幕跟随开始。0.1.2 减少重复原生文字写入、每轮结束后等1秒且不补跑，
+  加入每至少60秒一次的固定技术汇总；无CPU/heap或真机耗时，根因与改善仍待复验，本版未安装。
+  不改变CSV逐条同步追加/关闭的耐久策略，不按行数推算有效时长，不补虚构样本。
+- 0.1.2 按钮改“开始记录”，开始/暂停/继续/保存仅本机，不同步单车自带屏幕；完整控制封包/回应尚未闭环，
+  不猜字节、不移植其他GATT方向/协议的动作命令。静态调查在忽略目录，不公开原APK或反编译材料。
+- 连接失败直接查看手表“连接诊断”的短码/阶段/整数状态/尝试次数，不假定用户能找到 Zepp 开发日志菜单。
+  心率使用 `HeartRate.onCurrentChange` / `getCurrent()`，不用 `getLast()` 冒充实时数据。
+- 首版只支持前台亮屏记录；没有后台保证、重启继续同场、官方 Zepp 运动历史、手机同步、导出/FIT、语音或视频。
+  视频仍在手机或电视独立播放，Android AAR/模型不移植到手表。保持 5 秒/12 秒过期、真实0/缺失与手动计时规则。
+- 在 `watch/` 使用 `pnpm install --frozen-lockfile --ignore-scripts`、`pnpm test`、`pnpm build`。
+  Node/pnpm/Zeus 版本见手表 README；项目固定 `enableGlobalVirtualStore: false`，避免 CI/交互默认值不一致触发重装。
+  本轮pnpm布局预检失败，离线重装未执行；实际用直接Node与已有锁定Zeus入口完成33项测试、两模式编译和包校验。
+  没有改锁文件、依赖版本或全局配置，不声称标准pnpm脚本本轮通过；直接命令见手表README。
+  3小时稳定UI/4小时BLE轮询是模拟，不能证明整表性能/内存/续航；布局工具是mock+Pillow电脑渲染，非Zepp模拟器或真机截图。
+  UI 变更检查466圆屏安全区、至少48px触控与8px间距，人工查看预览；真机字体/触控另验。
+- 扫码用 `pnpm preview --host <LAN IPv4>`，调用锁定 Zeus 本地编译接口，只提供单个内存包，无云登录/上传。
+  构建会清理 `watch/dist/`，先复制需保留的产物。LAN 地址、二维码与工具缓存只留忽略目录。
+  `node tools/preview_local.cjs --build-only`只编译、不启动服务或新建二维码。0.1.2打包后已另开独立扫码服务，
+  直接提供校验过的交付preview.zpk；二维码及本机下载核对位于忽略的outputs/watch-0.1.2/scan/，未收到新版安装反馈。
+  服务是否仍可用需现场核对，不把旧0.1.1服务算作新版。
+  preview有48小时过期配置；production仅为构建模式，也带编译器expiredTime字段，不承诺真机过期行为或商店发布资格。
+- 手表交付需匹配包、完整手表源码及测试所需 Java/脱敏帧参考、说明和SHA-256；
+  明确手表源码ZIP不是完整Android源码包，不带用户AAR/语音模型、依赖缓存、身份或原始记录/日志。
+  2026-12-02用户已要求补日志、提交并推送手表工程与公开说明；本轮以origin/main为同步目标，
+  实际提交和远端状态以Git核对为准。旧交付保持打包时快照，不将本机二维码或排查材料入库。
 
 ## 必须保持的行为
 

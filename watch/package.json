@@ -1,0 +1,18 @@
+{
+  "name": "c1-ride-watch",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "description": "Keep C1 Lite 的 GTR 4 / Zepp OS 3.5 独立骑行小程序",
+  "license": "GPL-3.0-only",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "zeus build -t \"Amazfit GTR 4\"",
+    "preview": "node tools/preview_local.cjs",
+    "dev": "zeus dev"
+  },
+  "devDependencies": {
+    "@zeppos/zeus-cli": "1.10.3"
+  }
+}

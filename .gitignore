@@ -15,6 +15,10 @@ app/libs/speech-broadcast-*.aar
 *.log
 c1ride-log*.txt
 *.wav
+node_modules/
+watch/dist/
+watch/.zeus/
+*.zpk
 .env
 .env.*
 !.env.example

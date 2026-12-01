@@ -2,7 +2,7 @@
 
 为 Keep C1 Lite 制作的独立安卓应用：一边看视频，一边查看踏频、单车功率和骑行用时，并把记录保存在本机。
 
-当前测试包为 `0.4.1` / versionCode `9`，包名 `cn.c1ride.app`，GPL-3.0。
+当前 Android 测试包为 `0.4.1` / versionCode `9`，包名 `cn.c1ride.app`，GPL-3.0。
 已将确认的蓝银座舱实现为原生 Android 界面：骑行、观影、记录、设置四页，记录可点击进入独立详情。
 本版改进心率设备发现：区分未收到广播与名称筛选，支持展开全部 BLE 设备排查；连接后仍检查标准心率服务。
 保留 **dev-tts 优先语音及诊断日志**；新声音的实际效果仍待实机验证。
@@ -18,8 +18,26 @@
 
 0.3.1补充关键运行日志，保留本机与离线使用方式。见[项目历程](docs/history.md)、[更新日志](CHANGELOG.md)、[日志获取说明](docs/logging.md)、[下次继续提示词](docs/continue.md)。
 
-2026-12-01 已将 0.4.0 / 0.4.1 工程及开发、验证日志纳入本地 Git 提交，本次未推送。
-本地交付包保留打包时的匹配源码与说明；本次日志同步未重建 APK 或新增设备验收。
+2026-12-02 按用户要求将独立手表工程、运行日志说明、测试和配图收录至 Git，
+详见[本次开发记录](CHANGELOG.md)。提交与远端同步以实际 Git 状态为准；旧交付保留各自打包快照。
+
+## GTR 4 手表独立版
+
+新增 [watch/](watch/README.md) 子项目，面向 **Amazfit GTR 4 / Zepp OS 3.5**，
+当前 `0.1.2` / code `3`。手表直接连接 C1 Lite，显示踏频、单车上报功率、阻力与自身实时心率，
+支持手动记录和本机历史详情；手机或电视独立播放视频，无需 Android 应用中转。
+
+用户已在 0.1.1 反馈：**连接正常，骑行有数据，包括心率**；随后反馈长时后整个手表系统变慢，
+单车自带屏幕仍为“待开始”，并确认原 Keep 能让屏幕跟随开始。
+0.1.2 减少重复文字刷新、慢任务后不追赶补跑，33 项电脑测试、Zeus 两模式编译及包检查通过。
+**新版尚未安装，卡顿根因与实际改善待真机复验；单车屏幕联动仍未实现。**
+“开始记录”、暂停、继续和保存仅控制手表本机，完整控制封包及回应仍在核对。
+用户继续骑行，保存回看按要求留待下次。只支持前台亮屏记录，不写入 Zepp 官方运动历史，尚无手机同步或导出。
+0.1.0 的服务检查失败及 0.1.1 修正分别保留验证事实，尚未确认具体根因。
+
+[安装与使用](docs/watch-quick-start.md) · [0.1.2 验证](docs/verification-watch-0.1.2.md) ·
+[0.1.1 历史验证](docs/verification-watch-0.1.1.md) ·
+[圆屏电脑布局预览](docs/images/watch-0.1.2-preview.png)（非真机截图）。
 
 ## 在 Android Studio 中打开
 
@@ -34,6 +52,7 @@ Android 工程、Git 和说明资料现已集中在这一层：
 ├─ settings.gradle.kts
 ├─ gradle.properties
 ├─ gradlew / gradlew.bat
+├─ watch/                    # 独立 GTR 4 / Zepp OS 手表项目
 ├─ README.md / AGENTS.md / CHANGELOG.md
 ├─ docs/                     # 使用说明、接续提示词、验证记录和配图
 ├─ third_party/              # 依赖来源、模型清单和对应源码
@@ -41,7 +60,8 @@ Android 工程、Git 和说明资料现已集中在这一层：
 └─ tools/                    # 开发校验工具
 ```
 
-本工作区的 `deliverables/` 新增 `C1-Ride-0.4.1/`，保留 `C1-Ride-0.4.0/` 和 `C1-Ride-0.3.2/` 原样；更早的旧版目录已按用户要求清理，
+本工作区的 `deliverables/` 包含 Android `C1-Ride-0.4.1/` 和手表 `C1-Ride-Watch-0.1.2/`，
+保留 Android `C1-Ride-0.4.0/`、`C1-Ride-0.3.2/` 及手表 `C1-Ride-Watch-0.1.1/` 原样；更早的旧版目录已按用户要求清理，
 历程和各版变化见[项目历程](docs/history.md)。排查资料 `outputs/` 与临时工作目录 `work/` 仍保留在根目录。
 这些本机目录均由 Git 忽略；`local.properties`、构建缓存和本机 dev-tts AAR 同样不进入 Git。
 本机已在 `app/libs/speech-broadcast-1.0.0.aar` 备好用户提供的 SDK，Android Studio 默认构建会包含推荐语音；
@@ -86,6 +106,7 @@ flowchart LR
 | --- | --- |
 | 回顾从 QZ 试验到当前版本的变化 | [项目历程与版本变动](docs/history.md)、[更新日志](CHANGELOG.md) |
 | 连接单车、看视频、保存记录 | [使用说明](docs/quick-start.md) |
+| 在 GTR 4 直接连接单车 | [手表使用说明](docs/watch-quick-start.md)、[手表源码](watch/README.md) |
 | 下次让 Agent 接着开发 | [继续开发提示词与交接状态](docs/continue.md) |
 | 了解开发规则和用户偏好 | [项目 Agent 说明](AGENTS.md) |
 | 选择接下来要做的功能 | [功能路线图](docs/roadmap.md) |

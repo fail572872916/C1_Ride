@@ -1,0 +1,32 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1172201,
+    "appName": "骑伴 C1",
+    "appType": "app",
+    "version": { "code": 3, "name": "0.1.2" },
+    "icon": "icon.png",
+    "vender": "C1 Ride contributors",
+    "description": "Keep C1 Lite 独立骑行仪表与本机记录，GTR 4 测试版"
+  },
+  "permissions": ["device:os.ble", "data:user.hd.heart_rate", "device:os.local_storage"],
+  "runtime": {
+    "apiVersion": { "compatible": "3.0", "target": "3.6", "minVersion": "3.0" }
+  },
+  "targets": {
+    "gtr4": {
+      "module": { "page": { "pages": ["page/index"] } },
+      "platforms": [
+        { "deviceSource": 7930112 },
+        { "deviceSource": 7930113 }
+      ],
+      "designWidth": 466
+    }
+  },
+  "i18n": {
+    "en-US": { "appName": "C1 Ride" },
+    "zh-CN": { "appName": "骑伴 C1" }
+  },
+  "defaultLanguage": "zh-CN",
+  "debug": false
+}

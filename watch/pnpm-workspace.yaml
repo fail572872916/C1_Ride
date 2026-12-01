@@ -1,0 +1,5 @@
+enableGlobalVirtualStore: false
+allowBuilds:
+  core-js: false
+  esbuild: false
+  sharp: false

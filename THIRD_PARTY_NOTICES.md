@@ -11,9 +11,21 @@
 - Adaptations: C1 Lite legacy initialization bytes, polling command, GATT UUIDs,
   20-byte telemetry field positions, and zero-power rule at zero cadence.
 
-C1 Ride is an independent Java Android app. It does not patch or bundle the QZ
-APK. The app is licensed under GPL-3.0 to preserve the protocol source license.
-Full source is delivered alongside the debug APK.
+C1 Ride includes an independent Java Android app and a JavaScript Zepp OS watch
+app in watch/. Both adapt the protocol listed above under GPL-3.0-only; neither
+patches or bundles the QZ APK. Matching source is delivered with each platform's
+package. The watch source bundle includes the Java protocol and sanitized replay
+fixture as test references; it is not a complete Android source distribution.
+
+## Zepp OS watch development tools
+
+- Official API documentation: https://github.com/zepp-health/zeppos-docs
+- BLE API usage reference: https://github.com/zepp-health/zeppos-samples/blob/main/application/3.0/3.0-feature/libs/ble.js
+- Development dependency: @zeppos/zeus-cli 1.10.3, locked by watch/pnpm-lock.yaml.
+  It and its transitive build tools run on the developer's computer, not in the watch app.
+  Dependencies retain their own upstream notices when installed; node_modules is not redistributed here.
+- The watch package uses Zepp OS native APIs and project-generated gauge/icon assets.
+  It contains no Android TTS SDK, voice model, QZ APK, or third-party font.
 
 ## Kokoro Chinese voice model
 

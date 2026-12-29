@@ -1,5 +1,7 @@
 # 骑伴 C1：运动座舱交互原型
 
+2026-12-10 新增[手机视觉评审日志](mobile-review-20261210/README.md)和[潮线交互稿](mobile-review-20261210/tide.html)。这轮尚未定稿，以下仍为已在 Android 实施的历史基线。
+
 状态：2026-11-30 用户已确认第三轮蓝银视觉方案。原型保留确认截图的配色、圆润仪表与疏朗刻度及记录详情交互。
 2026-12-01 已在 Android 0.4.0 / versionCode 8 中用 Java / Views 实施，见[Android 验证](../verification-0.4.0.md)与[实际截图](../images/README.md)。
 
